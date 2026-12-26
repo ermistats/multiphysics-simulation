@@ -366,6 +366,22 @@ def test_axle_loads(analysed, angle):
     assert axle == "rear" and car.axle_loads(limit)[1] == pytest.approx(0, abs=1e-12)
 
 
+@pytest.mark.parametrize("tip", [0.0, 4.0])
+def test_material_behind_the_closed_end(tip):
+    """A block with a bore 2 mm from its front face; a drill's tip goes `tip` mm deeper than the wall."""
+    from sim4stem.geometry.mesh import Mesh, merged
+    block, volume = testcar.loft([(0, 20, 0, 60), (60, 20, 0, 60)])
+    bored, _ = testcar.bore(block, volume, 2.0 + tip, 9.1, 30.0, 96)
+    points = bored.vertices.copy()
+    points[-1, 0] -= tip                                        # the middle of the closed end
+    for mesh in (Mesh(points, bored.faces), Mesh(points, bored.faces).placed(np.diag([-1.0, -1.0, 1.0]))):
+        mesh = mesh.placed(scale=1e-3)
+        assert cars.chamber_end(mesh, cars.find_chamber(mesh)) == pytest.approx(2e-3, abs=2e-6)
+    lid, _ = testcar.loft([(-9, 20, 0, 60), (-7, 20, 0, 60)])   # a plate further on is not the end of the chamber
+    mesh = merged([Mesh(points, bored.faces), lid]).placed(scale=1e-3)
+    assert cars.chamber_end(mesh, cars.find_chamber(mesh)) == pytest.approx(2e-3, abs=2e-6)
+
+
 def test_rules_on_the_test_car(analysed):
     results = rules.check(analysed)
     assert [c.article for c in results if not c.inside] == []

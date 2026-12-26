@@ -5,6 +5,8 @@
     sim4stem explain    where its time goes and what each input is worth
     sim4stem compare    why one car beats another: --with drag=0.8 --with mass=48
     sim4stem mesh       a 3D model in, the engine's inputs and rule checks out
+    sim4stem versions   two 3D models of one car: what moved, and what each move is worth
+    sim4stem lightest   the lightest body the rules allow, and which grams to take out first
     sim4stem cartridge  the same race with every cartridge model, simplest to fullest
     sim4stem effects    what slip, lift-off, weave, bearings and joints cost
     sim4stem full       every layer of physics in one race, added one by one
@@ -26,6 +28,8 @@ CAR = {     # option: (field of Car and of analysis.ensemble, help)
     "inertia": ("wheel_inertia_g_cm2", "one wheel, g cm2"),
 }
 ELSEWHERE = {"mesh": ("geometry.report", "a 3D model in, the engine's inputs and rule checks out"),
+             "versions": ("geometry.versions", "two 3D models of one car: what moved, and what each move is worth"),
+             "lightest": ("geometry.lightest", "the lightest body the rules allow, and which grams to take out first"),
              "cartridge": ("cartridge.closures", "the same race with every cartridge model"),
              "effects": ("mechanics.study", "what slip, lift-off, weave, bearings and joints cost"),
              "full": ("models.full", "every layer of physics in one race, added one by one"),

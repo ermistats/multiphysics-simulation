@@ -38,8 +38,11 @@ class Shell:
     cell: float
 
 
-def shell(geometry, cell=0.25e-3, rim=8):
-    """The renderer's car. Coordinates start at the corner of `geometry.flow_grid`: x from the nose, z from the road."""
+def shell(geometry, cell=0.25e-3, rim=8, smooth=1.6):
+    """The renderer's car. Coordinates start at the corner of `geometry.flow_grid`: x from the nose, z from the road.
+
+    `smooth` rounds the voxel steps, in cells: walls thinner than about twice that vanish.
+    """
     voxels, wheels = geometry.flow_grid(cell)
     bare = geometry.flow_grid(cell, cartridge=False)[0].solid
     solid = np.pad(voxels.solid, ((rim, rim), (rim, rim), (rim, rim)))
@@ -50,8 +53,13 @@ def shell(geometry, cell=0.25e-3, rim=8):
     x, y, z = np.meshgrid(*[(np.arange(n) + 0.5 - rim) * cell for n in solid.shape], indexing="ij", sparse=True)
     for w in wheels:
         part[((x - w["x"]) ** 2 + (z - w["z"]) ** 2 < (w["radius"] + 2 * cell) ** 2) & (np.abs(y - w["y"]) < w["width"] / 2 + 2 * cell)] = 1
+    return of_cells(solid, part, np.full(3, -rim * cell), cell, smooth)
+
+
+def of_cells(solid, part, low, cell, smooth=1.6):
+    """A Shell from solid cells and the part each belongs to."""
     signed = (distance_transform_edt(~solid) - distance_transform_edt(solid)).astype(np.float32)
-    return Shell(gaussian_filter(signed, 1.6) * cell, part, np.full(3, -rim * cell), cell)
+    return Shell(gaussian_filter(signed, smooth) * cell, part, np.asarray(low, float), cell)
 
 
 @lru_cache(maxsize=1)
@@ -95,8 +103,11 @@ def camera(eye, target, angle_deg=30.0):
 
 def draw(car, air, low, cell, view, size=(1600, 900), iso=0.0, opacity=0.6, haze=0.0, by_pressure=False,
          by_drag=False, speed_range=(0.0, 1.2), pressure_range=(-1.0, 1.0), light=(-0.45, -0.55, 0.85), step=0.5, supersample=2,
-         air_map=SPEED):
-    """An RGB image. `car` is (texture, Shell), `air` a texture of (Q, colour, pressure, haze) whose corner is at `low` (m)."""
+         air_map=SPEED, paint=None):
+    """An RGB image. `car` is (texture, Shell), `air` a texture of (Q, colour, pressure, haze) whose corner is at `low` (m).
+
+    `paint` is a colour (linear light) and shine for each part, in place of PAINT.
+    """
     from ..cfd.lattice import _device
     eye, forward, right, up, half = view
     wide, high = (n * supersample for n in size)
@@ -106,7 +117,7 @@ def draw(car, air, low, cell, view, size=(1600, 900), iso=0.0, opacity=0.6, haze
                       [*low, cell], [*(np.asarray(low) + shape * cell), haze],
                       [*skin.low, skin.cell], [*(skin.low + np.array(skin.distance.shape) * skin.cell), 2.0 if by_drag else float(by_pressure)],
                       [*speed_range, *pressure_range]], np.float32).tobytes() + np.array([wide, high, 0, 0], np.uint32).tobytes()
-    paint = np.array([*PAINT, (*SKY, 0), (*ROAD, 0)], np.float32)
+    paint = np.array([*(PAINT if paint is None else paint), (*SKY, 0), (*ROAD, 0)], np.float32)
     out = _device().newBufferWithLength_options_(16 * wide * high, 0)
     commands = _device().newCommandQueue().commandBuffer()
     encoder = commands.computeCommandEncoder()

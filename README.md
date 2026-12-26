@@ -32,6 +32,12 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 ![Load on each wheel, wheel slip and weave](docs/images/moving-car.png)
 
+**The 3D model.** What a redesign moved, with every part's share of the time, and what of the body the rules ask for. Generated test car; densities are assumed.
+
+| | |
+|---|---|
+| ![Two versions of a car compared](docs/images/versions.png) | ![What of the body must stay](docs/images/lightest.png) |
+
 **Everything coupled.** One race with every layer, added one at a time and compared with the measured time.
 
 ![Finish time as physics is added](docs/images/layers.png)
@@ -56,7 +62,7 @@ Draw the pictures again with `sim4stem pictures`. What comes next, and why, is i
 | `cartridge/transient.py` | A cartridge that boils, cools and takes heat from its steel shell, with a real hole; the paper's and the website's cartridges are its two limits |
 | `mechanics/body.py` | The whole car in space on four sprung contacts, with the wheels' gyroscopic effect and the tether line, as one system |
 | `mechanics/` | The planar car and the weave on their own, which check it; bearings, track joints, bench tests |
-| `geometry/` | A 3D model in: volumes, balance, wheel inertia, frontal area, cartridge chamber and checks against the 2026 regulations |
+| `geometry/` | A 3D model in: volumes, balance, wheel inertia, frontal area, cartridge chamber and checks against the 2026 regulations; two versions compared; the lightest body the rules leave possible |
 | `analysis/` | Why a time is what it is, why one car beats another, exact sensitivities, and the best changes for a given effort |
 | `cfd/` | A 3D lattice Boltzmann wind tunnel on the GPU (Metal), with moving and spinning walls |
 | `figures/` | The pictures above, and the GPU ray tracer that draws the air |
@@ -80,6 +86,8 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 | `sim4stem explain` | Where does its time go, and what is each input worth? |
 | `sim4stem compare --with drag=0.8 --with mass=48` | Why is the changed car faster or slower? |
 | `sim4stem mesh car.stl --density body=0.19 --weighed wheel=1.75` | What does the 3D model say? |
+| `sim4stem versions old.stl new.stl --density body=0.19 --density '*=1' --drag 0.985 --incline 2.25` | What did a redesign move, and what is each move worth? |
+| `sim4stem lightest car.stl --density body=0.19 --density '*=1' --drag 0.985 --incline 2.25` | How light may the body get, and which grams should go first? |
 | `sim4stem cartridge` | How much does the cartridge model matter? |
 | `sim4stem effects` | What do slip, lift-off, weave, bearings and joints cost? |
 | `sim4stem full` | What does each layer of physics do to the time? |

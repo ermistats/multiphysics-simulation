@@ -74,6 +74,13 @@ def skin(geometry, slope):
     return result
 
 
+def paint(geometry, thickness, density=1200.0):
+    """(m2 of the body outside its chamber, kg of a coat this thick in m). The paint's density is assumed; foam soaks up more."""
+    body, chamber = next(b for b in geometry.bodies if b.role == "body"), geometry.chamber
+    hidden = 0.0 if chamber is None else np.pi * chamber.diameter * (chamber.depth + chamber.diameter / 4)
+    return body.area - hidden, density * thickness * (body.area - hidden)
+
+
 def closing(height, radius, cell):
     """The lowest surface a ball of this radius can leave on a height map (both in metres)."""
     reach = int(np.ceil(radius / cell))

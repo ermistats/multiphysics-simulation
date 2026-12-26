@@ -37,8 +37,8 @@ Tests 1 to 3 fit in one session. Before any of them: open the paper's CFD set-up
 | 4 | ~~Drag map on the 3D model~~ **Done** (`sim4stem pictures drag`) | On the test car the front wheels make 40 % of the pressure drag, the back of the body 18 %, the rear wheels 16 %. Indicative only: the wind tunnel is not validated for wheels | |
 | 5 | **Drag with the jet on** | The gas leaves through the base while the car gains its speed. If drag changed by 20 % meanwhile, the race would change by 41 ms. Nobody's drag number includes it | M |
 | 6 | **Yaw in the air.** Side force, yaw moment and extra drag of a car that points 2-5° off | Missing from the weave | M |
-| 7 | **Two versions of a car compared.** Coloured difference of two 3D models, split into mass, inertia and drag | Explains a redesign part by part | M |
-| 8 | **Lightest body inside the rules** | 9.1 ms per gram down to 48.0 g | M |
+| 7 | ~~Two versions of a car compared~~ **Done** (`geometry/versions.py`, `sim4stem versions`, `sim4stem pictures versions`) | On the test car every region's volume is within 1.2 % of the closed form (all together within 0.1 %) and the parts miss the full rerun by 0.003 ms of 9.5. Drag is an input or an assumption, never a result | |
+| 8 | ~~Lightest body inside the rules~~ **Done** (`geometry/lightest.py`, `sim4stem lightest`, `sim4stem pictures lightest`) | On the test car the rules keep 5.9 of the body's 31.7 g, but only 1.5 g (14 ms) can be used before the car is at 48.0 g. Strength is not checked | |
 | 9 | **Shape search on the GPU** | 10 % of drag is 28 ms. Only after 2, because an optimiser finds the solver's errors first | M |
 | 10 | **The 3D wind tunnel in the browser** | Replaces the website's 2D one, which has no wheels | L |
 

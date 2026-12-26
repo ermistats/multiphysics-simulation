@@ -26,12 +26,14 @@ from ..dynamics.trajectory import GRAVITY, Car
 from ..mechanics.body import Shape
 from ..mechanics.vehicle import Chassis
 from . import measure
+from .distance import Surface, patches
 from .mesh import Health, Mesh, inside, merged, read, split
 from .voxel import voxelise
 
 UNITS = {"mm": 1e-3, "cm": 1e-2, "in": 0.0254, "m": 1.0}
 CAR_LENGTH = (0.14, 0.27)           # m; wheelbase 120-140, wheels 28, overhangs up to 56 mm (T7.3, T7.5, T8.2, T9.4.2) and a cartridge
 CARTRIDGE_LENGTH = 65e-3            # m, 65.0 +- 0.5 mm: WF 2026 Technical Regulations, appendix vi
+ROLES = ("wheel", "axle", "body", "part", "cartridge")     # a density for a role that this file lacks is harmless
 ROUND = 0.02                        # largest relative change of half-width; a 24-gon has 0.9 %
 
 
@@ -360,7 +362,10 @@ def find_chamber(mesh, middle=0.0):
         return None
     along = points @ direction
     ends = [fitted[0] * first + fitted[1] * second + t * direction for t in (along.min(), along.max())]
-    beyond = inside(mesh, [ends[0] - 5e-4 * direction, ends[1] + 5e-4 * direction]) > 0.5
+    for step in (0.5e-3, 3e-3, 6e-3):       # a drill's tip leaves a cone beyond the wall: 5.5 mm deep at 118 degrees
+        beyond = inside(mesh, [ends[0] - step * direction, ends[1] + step * direction]) > 0.5
+        if beyond.any():
+            break
     if beyond[0] == beyond[1]:
         return None                 # a hole through the body, or a cavity: not a cartridge chamber
     closed, opening = ends if beyond[0] else ends[::-1]
@@ -379,6 +384,26 @@ def chamber_wall(mesh, chamber, depth=45e-3, step=1e-3):
     side = q - p
     t = np.clip(((middle - p) * side).sum(axis=1) / np.maximum((side * side).sum(axis=1), 1e-30), 0, 1)
     return float(np.linalg.norm(p + t[:, None] * side - middle, axis=1).min() - chamber.diameter / 2)
+
+
+def chamber_end(mesh, chamber):
+    """Least thickness of material behind the closed end of the chamber, flat or not. None if the end was not found."""
+    back = chamber.opening - chamber.closed
+    back = back / np.linalg.norm(back)
+    arm = mesh.triangles - chamber.closed
+    along = arm @ back
+    away = np.linalg.norm(arm - along[..., None] * back, axis=2)
+    facing = (mesh.area_vectors @ back > 0) & (away.max(axis=1) < 0.52 * chamber.diameter) & (along.max(axis=1) < 1e-3)
+    end, size = np.isin(np.arange(len(arm)), chamber.faces), -1
+    while end.sum() > size:             # from the wall across shared corners: a cavity further on is not the end
+        size = end.sum()
+        end |= facing & np.isin(mesh.faces, mesh.faces[end]).any(axis=1)
+    bottom = end & ~np.isin(np.arange(len(arm)), chamber.faces)
+    near = ~end & ((arm.min(axis=1) < 20e-3) & (arm.max(axis=1) > -20e-3)).all(axis=1)
+    if not bottom.any() or not near.any():
+        return None
+    points = np.unique(patches(mesh.part(bottom), 1e-3).corners.reshape(-1, 3), axis=0)
+    return float(np.abs(Surface(mesh.part(near)).nearest(points)[0]).min())
 
 
 # --- the whole analysis -------------------------------------------------------------------
@@ -443,7 +468,8 @@ def analyse(source, unit=None, density=None, weighed=None, resolution=1e-4):
     if impossible:
         raise ValueError(f"Densities are in g/cm3 (water is 1), so these cannot be right: {', '.join(impossible)}.")
     names = [s.name or (r if r == "body" else f"{r} {roles[:i + 1].count(r)}") for i, (s, r) in enumerate(zip(shells, roles))]
-    strangers = [name for name in {**density, **weighed} if name not in names and name not in roles and name != "*"]
+    known = {*names, *roles, "*"}
+    strangers = [name for name in {**density, **weighed} if name not in known and (name in weighed or name not in ROLES)]
     if strangers or "*" in weighed:
         raise ValueError(f"No body is called {', '.join(strangers) or '*'}. This model has: {', '.join(sorted({*names, *roles}))}.")
     for name, grams in weighed.items():

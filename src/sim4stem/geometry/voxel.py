@@ -64,6 +64,21 @@ def voxelise(mesh, cell, origin=None, shape=None):
     return Voxels(votes > 0, origin, cell, 0.0, leaking)
 
 
+def coverage(mesh, cell, origin, shape, axis):
+    """Share of each cell that is solid along the line through its centre in the direction of `axis`: exact on that line."""
+    order = np.roll(np.arange(3), 2 - axis)             # the ray runs along the last one
+    count = shape[axis]
+    steps = np.zeros((*np.asarray(shape)[order[:2]], count + 1), dtype=np.float32)
+    for i, j, level, side in _crossings(mesh.vertices[:, order], mesh.faces, cell, np.asarray(origin, float)[order], np.asarray(shape)[order]):
+        k = np.floor(level + 0.5)
+        beyond = np.clip(np.where(k < 0, 1.0, k + 0.5 - level), 0, 1)       # share of the cell past the face
+        k = np.clip(k, 0, count).astype(np.int64)
+        np.add.at(steps, (i, j, k), -side * beyond)
+        kept = k < count
+        np.add.at(steps, (i[kept], j[kept], k[kept] + 1), (-side * (1 - beyond))[kept])
+    return np.moveaxis(np.cumsum(steps, axis=2)[:, :, :-1], (0, 1, 2), order)
+
+
 def height_map(mesh, cell, origin, shape, axis, sign):
     """Highest point of the mesh above each cell column, seen from the +axis (sign 1) or -axis side.
 

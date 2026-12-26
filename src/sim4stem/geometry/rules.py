@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .car import CARTRIDGE_LENGTH, chamber_wall
+from .car import CARTRIDGE_LENGTH, chamber_end, chamber_wall
 from .measure import clip
 from .voxel import voxelise
 
@@ -55,6 +55,25 @@ class Check:
         return None if abs(margin) < self.tolerance else margin >= -1e-3
 
 
+CARGO = 60e-3, 10e-3, 10e-3, 55e-3          # m: length, thickness, narrow and wide end of the virtual cargo (T4.2)
+
+
+def cargo_spare(solid, cell):
+    """Sideways spare (m) of the virtual cargo at every place of a grid that is symmetric about y = 0.
+
+    [0 with the narrow end to the front or 1 to the rear, first cell along x, first cell up z]
+    """
+    half = solid.shape[1] // 2
+    both = solid[:, half:] & solid[:, half - 1::-1]
+    reach = np.where(both.all(axis=1), half, np.argmin(both, axis=1)) * cell        # solid from the centre out to here
+    length, thick = (round(side / cell) for side in CARGO[:2])
+    need = (CARGO[2] + (CARGO[3] - CARGO[2]) * (np.arange(length) + 1) / length) / 2
+    if reach.shape[0] < length or reach.shape[1] < thick:
+        return np.full((2, 1, 1), -np.inf)
+    windows = np.lib.stride_tricks.sliding_window_view(reach, (length, thick))
+    return np.stack([(windows - n[:, None]).min(axis=(2, 3)) for n in (need, need[::-1])])
+
+
 def virtual_cargo(body, wheelbase, cell=0.5e-3):
     """Largest sideways spare (m) of the virtual cargo in the body: negative if it does not fit.
 
@@ -65,14 +84,7 @@ def virtual_cargo(body, wheelbase, cell=0.5e-3):
     low, high = body.bounds
     half = int(np.ceil(max(high[1], -low[1]) / cell)) + 1
     shape = (int(wheelbase / cell), 2 * half, int(np.ceil((high[2] - low[2]) / cell)) + 1)
-    solid = voxelise(body, cell, (0.0, -half * cell, low[2]), shape).solid
-    both = solid[:, half:] & solid[:, half - 1::-1]
-    reach = np.where(both.all(axis=1), half, np.argmin(both, axis=1)) * cell        # solid from the centre out to here
-    length, thick = round(60e-3 / cell), round(10e-3 / cell)
-    need = 5e-3 + 22.5e-3 * (np.arange(length) + 1) / length
-    windows = np.lib.stride_tricks.sliding_window_view(reach, (length, thick))
-    spare = [(windows - n[:, None]).min(axis=(2, 3)).max() for n in (need, need[::-1])]
-    return float(max(spare))
+    return float(cargo_spare(voxelise(body, cell, (0.0, -half * cell, low[2]), shape).solid, cell).max())
 
 
 def _beside(triangles, plane):
@@ -110,6 +122,8 @@ def check(car, cell=0.5e-3):
         add("T5.3", "chamber depth", chamber.depth, 45, 58)
         add("T5.4", "chamber angle", chamber.angle_deg, -3, 3, "deg", scale=1)
         add("T5.5", "material round the chamber", chamber_wall(fixed, chamber), 3.0, note="Over the 45 mm nearest the opening.")
+        add("T5.5", "material behind the closed end", chamber_end(fixed, chamber), 3.0,
+            note="The figure of T5.5 draws the 3 mm round the closed end too; its text speaks of the minimum depth.")
         add("T5.6", "cartridge beyond the rear of the car", chamber.cartridge_end[0] - high[0], 5.0, tolerance=0.5e-3,
             note=f"With a {CARTRIDGE_LENGTH * 1e3:.0f} mm cartridge; its own tolerance is 0.5 mm.")
 

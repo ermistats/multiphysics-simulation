@@ -12,6 +12,9 @@
 | `car.py` | Unit, wheels, axes, track plane, cartridge chamber, masses, wheel inertia, axle loads at launch, grid for the flow solver, the engine's `Car` |
 | `rules.py` | 31 limits of the World Finals 2026 Technical Regulations, measured on the mesh |
 | `design.py` | Value of each face in ms per millimetre; what a ball-nose cutter cannot reach |
+| `distance.py` | Signed distance from points to a closed surface, exact for its facets |
+| `versions.py` | Two versions of a car: where the surface moved, by region, and what each region is worth |
+| `lightest.py` | What of the body the rules ask for, a lower bound of its mass, and what the rest is worth per gram |
 | `testcar.py` | An original parametric car whose volumes and wheel inertias are known in closed form |
 
 ```bash
@@ -88,13 +91,19 @@ Effects are on car A with the slopes above unless stated.
 
 **3. Lightest body inside the rules.** Mark the cells that must stay: the best virtual cargo position (already found), the chamber plus 3 mm, halo pocket, axle seats, a minimum wall; everything else is removable. The mass of the kept set is a lower bound, and `skin` ranks the rest by ms per millimetre. Effect: -9.1 ms per g until 48.0 g; 1 mm off the test car's deck is -2.9 ms. Needs: block density (its official drawing holds 703 cm3, so weigh a block and divide). Validation: machine and weigh. Effort M. Risk: strength; see 6.
 
+*Built* (`lightest.py`). On the test car, at an assumed 0.19 g/cm3: chamber wall 11.2 cm3, cargo 19.5 cm3, axle seats 0.4 cm3 (3 mm, assumed), together 31.1 of 166.7 cm3 or 5.9 of 31.7 g; 16.0 g if today's outside also stays with an assumed 3 mm skin. The car needs only 1.52 g less to be at 48.0 g (13.9 ms), so the body does not limit its mass: moving a gram from a rim into the body still saves 9.0 ms. All body grams are worth 9.10 ms in the paper's race; the balance (planar car, assumed grip) spreads them from 8.9 (ahead of the front axle) to 9.4 (above the chamber). Two readings of the rules: the 3 mm of T5.5 also goes round the closed end, as its figure shows, and the cargo is solid. The halo pocket is not in the file and not counted.
+
 **4. Mesh to drag to time.** `flow_grid(cell)` already gives the solver's mask, wheels and a filled-in cartridge. Missing: a run at three cell sizes, extrapolation, and CdA passed on with its error. Effect: 1 % of drag is 2.8 ms; at fixed Cd 1 cm2 of frontal area is 9 ms. Needs: GPU time. Validation: one shape in a wind tunnel or a coast-down. Effort M. Risk: 0.8 mm rims are 1-2 cells thick at 0.5 mm.
 
 **5. Coat of paint.** m = rho_p t A with A from the mesh. The test body has 232 cm2 outside the chamber: 0.05 mm at an assumed 1200 kg/m3 is 1.4 g and 12.7 ms, 0.1 mm is 25 ms. Needs: the body weighed before and after painting. Validation: that weighing. Effort S. Risk: foam soaks up primer, so t is an effective thickness.
 
+*Built* as one line of `sim4stem lightest` (`design.paint`): 0.28 g and 2.5 ms for every 0.01 mm on the test car, at an assumed 1.2 g/cm3.
+
 **6. Wall-thickness map.** For each face, the largest sphere that touches it from inside: the distance transform of the voxels, then its maximum along the inward normal. Colour below a limit, and use the same routine for the 3.0 mm zone of T5.5, now measured only in planes across the car. No direct ms; it bounds ideas 3 and 9. Needs: a bending test of the foam. Validation: spheres, plates, wedges. Effort S. Risk: the grid limits it to about half a cell.
 
 **7. Two versions of a car as a coloured difference.** Put both in the axle frame, compute the signed distance d_i from each face of A to B (closest point on triangles through a cell grid), colour it, and split the time: dt = sum g_i d_i with g from `skin`, plus the drag change from two flow runs. Effect: explains every ms of a redesign by region; the rim test above agreed to 3 %. Needs: two files. Validation: the parametric car changed one dimension at a time. Effort M. Risk: large changes are not linear; report the remainder.
+
+*Built* (`versions.py`), with volumes from cells whose share along the moved direction is exact instead of g_i d_i, so large changes need no linearisation. A deck 1 mm lower, pods 0.5 mm wider on each side and rims 0.1 mm thinner: -2.9, +2.4 and -9.0 ms, in all -9.51 ms, 0.003 ms off the full rerun. Region volumes are within 1.2 % of closed forms, their sum within 0.1 %. The planar car puts the shift of the balance at -0.03 ms and the whole change at -8.8 ms. Limits: bodies are paired by place, so a file that joins or splits bodies shows material removed here and added there; moves below 0.02 mm count as none; wheels are one region each.
 
 **8. Wheels out of a united mesh.** Many exports are one body. Let the outward faces vote for axles as the chamber's walls do now (centre = c - r n), then cut the mesh at the wheel's side planes and close the cuts. Effect: none on time, but today such files are refused. Validation: a boolean union of the test car. Effort M. Risk: the hub-axle boundary is a choice, worth about 1 % of I.
 
