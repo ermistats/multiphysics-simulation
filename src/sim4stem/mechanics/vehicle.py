@@ -48,7 +48,7 @@ class Chassis:
     body_com_behind_mm: float = 62.0    # car without its cartridge, behind the front axle
     body_com_height_mm: float = 20.0
     cartridge_behind_mm: float = 100.0
-    thrust_height_mm: float = 35.0      # the cartridge's axis at its rear face
+    thrust_height_mm: float = 35.0      # the cartridge's axis at cartridge_behind_mm
     thrust_up_deg: float = 0.0
     body_gyration_mm: float = 50.0
     drag_height_mm: float = 25.0

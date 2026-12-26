@@ -8,6 +8,8 @@ the apparent gravity inside the cartridge; a test stand uses none. Race times ar
 calibration is STAND_FIT, to a published thrust curve.
 """
 
+import argparse
+
 from ..dynamics.trajectory import race
 from ..models.paper import CAR_A
 from .transient import TransientCartridge
@@ -78,7 +80,8 @@ def sensitivity(car=CAR_A, baseline=STAND_FIT, ranges=RANGES):
     return centre, sorted(rows, key=lambda row: -(max(row[3], row[4], 0) - min(row[3], row[4], 0)))
 
 
-def main():
+def main(argv=None):
+    argparse.ArgumentParser(prog="python -m sim4stem.cartridge.closures", description="Car A with every cartridge model.").parse_args(argv)
     print(f"{'closure':49s} {'N s':>6} {'peak N':>7} {'burn s':>7} {'m/s':>5} {'heat J':>7} {'shell K':>8} race s")
     for name, c, time in compare():
         print(f"{name:49s} {c.impulse:6.3f} {c.peak_thrust:7.2f} {c.burn_time:7.3f} {c.exhaust_velocity:5.0f} "

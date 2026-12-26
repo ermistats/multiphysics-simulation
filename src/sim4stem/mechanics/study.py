@@ -10,10 +10,10 @@ bench    what tests can resolve
 The ranges are assumed unless a comment says otherwise.
 """
 
+import argparse
 from dataclasses import replace
 from functools import cached_property
 import math
-import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -301,6 +301,17 @@ def show_bench():
 
 SECTIONS = {"ranking": show_ranking, "launch": show_launch, "force": show_force, "bench": show_bench}
 
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="python -m sim4stem.mechanics.study", description="What the body effects are worth on car A.")
+    parser.add_argument("sections", nargs="*", metavar="section", help=f"{', '.join(SECTIONS)}; all of them if none is named")
+    asked = parser.parse_args(argv).sections
+    unknown = [name for name in asked if name not in SECTIONS]
+    if unknown:
+        parser.error(f"no section {', '.join(unknown)}; there is {', '.join(SECTIONS)}")
+    for name in asked or SECTIONS:
+        SECTIONS[name]()
+
+
 if __name__ == "__main__":
-    for section in sys.argv[1:] or SECTIONS:
-        SECTIONS[section]()
+    main()

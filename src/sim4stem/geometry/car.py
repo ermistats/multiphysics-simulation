@@ -23,6 +23,7 @@ import numpy as np
 from scipy.ndimage import uniform_filter
 
 from ..dynamics.trajectory import GRAVITY, Car
+from ..mechanics.vehicle import Chassis
 from . import measure
 from .mesh import Health, Mesh, inside, merged, read, split
 from .voxel import voxelise
@@ -437,6 +438,9 @@ def analyse(source, unit=None, density=None, weighed=None, resolution=1e-4):
         chamber = find_chamber(still.placed(rotation, offset))
 
     density, weighed = density or {}, weighed or {}
+    impossible = [f"{name}={value:g}" for name, value in density.items() if not 0 < value < 23]      # osmium is 22.6
+    if impossible:
+        raise ValueError(f"Densities are in g/cm3 (water is 1), so these cannot be right: {', '.join(impossible)}.")
     bodies = []
     for i, shell in enumerate(shells):
         mesh = shell.mesh.placed(rotation, offset)
@@ -519,3 +523,22 @@ def engine_car(geometry, drag_ref_n, incline_percent, mass_g=None, name="mesh", 
     radius = float(np.mean([w.radius for w in geometry.wheels]))
     return Car(mass_g=mass_g, drag_ref_n=drag_ref_n, incline_percent=incline_percent, wheel_diameter_mm=2e3 * radius,
                wheel_inertia_g_cm2=geometry.rotational_mass / 4 * radius ** 2 * 1e7, name=name, **changes)
+
+
+def vehicle_chassis(geometry, **changes):
+    """The mechanics module's Chassis from this mesh: balance, pitch inertia, wheelbase and the thrust line.
+
+    Not in a mesh, so left at Chassis's assumed values unless given in `changes`: the height of the drag
+    force, aerodynamic lift and the guides.
+    """
+    properties = geometry.mass_properties
+    if properties is None or geometry.chamber is None:
+        raise ValueError("The chassis needs a mass or density for every body, and a cartridge chamber.")
+    mass, centre, tensor = properties
+    front = np.mean([w.centre[0] for w in geometry.wheels if w.axle == "front"])
+    pack = geometry.chamber.closed + CARTRIDGE_LENGTH / 2 * geometry.chamber.direction
+    found = {"wheelbase_mm": 1e3 * geometry.wheelbase, "body_com_behind_mm": 1e3 * (centre[0] - front),
+             "body_com_height_mm": 1e3 * centre[2], "cartridge_behind_mm": 1e3 * (pack[0] - front),
+             "thrust_height_mm": 1e3 * pack[2], "thrust_up_deg": -geometry.chamber.angle_deg,
+             "body_gyration_mm": 1e3 * np.sqrt(tensor[1, 1] / mass)}
+    return Chassis(**{**{name: float(value) for name, value in found.items()}, **changes})
