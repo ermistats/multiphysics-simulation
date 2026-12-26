@@ -217,3 +217,16 @@ def test_steps_run_and_the_shell_alone_costs_a_tenth_of_a_second():
     times = [race(paper.CAR_A, cartridge(**settings)).finish_time for _, settings in STEPS[:4]]
     assert times == sorted(times)
     assert times[1] - times[0] > 0.1
+
+
+def test_the_cartridge_feels_the_cars_own_acceleration():
+    """In the car the liquid is pressed back with thrust / mass; on a stand it only feels its weight."""
+    pushed = transient.TransientCartridge(moving_kg=0.0811)
+    k = int(np.argmax(pushed.thrust))
+    mass = 0.0811 - (pushed.gas_kg - pushed.gas[k])
+    area = pushed.area_m2 * (1 - math.exp(-pushed.t[k] / pushed.opening_s))
+    size, _ = pushed._apparent_gravity(pushed.pressure[k], area, pushed.gas[k])
+    assert size == pytest.approx(math.hypot(pushed.thrust[k] / mass, 9.81), rel=0.12) and size > 40
+    still = transient.TransientCartridge()
+    assert still._apparent_gravity(5e6, area, 5e-3)[0] == pytest.approx(9.81, abs=0.01)
+    assert abs(pushed.impulse - still.impulse) > 1e-3 * still.impulse

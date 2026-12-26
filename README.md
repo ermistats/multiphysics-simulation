@@ -36,7 +36,7 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 The layers above the paper's model use assumed grip, balance and misalignment. They do not bring either car closer to its measured time (car A 82 ms slow, car B 21 ms fast; the paper's model misses by 58 and 19 ms), so they are predictions to test, not a better answer yet. The air is a coarse simulation: it shows where the flow goes, but its drag number is not good enough for the race model (`docs/ideas/cfd.md`).
 
-Draw them all again with `sim4stem pictures`.
+Draw them all again with `sim4stem pictures`. What comes next, and why, is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What is inside
 
