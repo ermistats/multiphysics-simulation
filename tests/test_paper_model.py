@@ -84,6 +84,15 @@ def test_outlet_is_the_flux_maximum():
             if t <= blowdown.TT:
                 continue
             found = hem._on_isentrope(float(t), state.entropy, mass / v)
-            if found and found[0] >= hem.P_ATM:
+            if found[0] >= hem.P_ATM:
                 flux = found[1] * max(2 * (state.enthalpy - found[2]), 0) ** 0.5
                 assert flux <= best.mass_flux * (1 + 1e-7)
+
+
+def test_liquid_full_cartridge():
+    """At 26 C the nominal fill has no vapour space: it starts above the vapour pressure as compressed liquid."""
+    warm = paper.cartridge(temperature_c=26.0)
+    assert warm(warm.gas_kg)[2] > 1.1 * blowdown.saturation_pressure(299.15)
+    run, finer = paper.simulate(temperature_c=26.0), paper.simulate(temperature_c=26.0, nodes=300)
+    assert abs(run.finish_time - finer.finish_time) < 2e-5
+    assert run.finish_time < paper.simulate().finish_time

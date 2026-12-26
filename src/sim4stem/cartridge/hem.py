@@ -63,12 +63,15 @@ def saturated_vapour_mass(volume_m3, temperature_k):
 
 
 def _on_isentrope(temperature_k, entropy, rho_guess):
-    """(p, rho, h) at this temperature and entropy, or None below the liquid line."""
+    """(p, rho, h) at this temperature and entropy: compressed liquid, mixture or gas."""
     if temperature_k < eos_.TC:
         p, rho_l, rho_v, h_l, h_v, s_l, s_v = _saturation(temperature_k)
+        if entropy < s_l:
+            # Liquid-full cartridge (above about 23.5 C at the nominal fill): denser than saturated liquid.
+            rho = brentq(lambda r: eos_.eos(r, temperature_k)["s"] - entropy, rho_l * (1 - 1e-9), 1400.0, xtol=1e-9)
+            state = eos_.eos(rho, temperature_k)
+            return state["p"], rho, state["h"]
         if entropy <= s_v:
-            if entropy < s_l:
-                return None
             x = (entropy - s_l) / (s_v - s_l)
             v = 1 / rho_l + x * (1 / rho_v - 1 / rho_l)
             return p, 1 / v, h_l + x * (h_v - h_l)
@@ -98,17 +101,14 @@ def outlet(state, temperature_k, rho0, ambient_pa=P_ATM):
         return Outlet(0.0, 0.0, ambient_pa, False)
 
     def at(t):
-        found = _on_isentrope(t, state.entropy, rho0)
-        if found is None:
-            return None
-        p, rho, h = found
+        p, rho, h = _on_isentrope(t, state.entropy, rho0)
         speed = math.sqrt(max(2 * (state.enthalpy - h), 0.0))
         return p, rho * speed, speed
 
     lowest = eos_.TT + 1e-6
     # The outlet cannot be below ambient pressure: find where the isentrope meets it.
     floor = at(lowest)
-    if floor is not None and floor[0] < ambient_pa:
+    if floor[0] < ambient_pa:
         lowest = brentq(lambda t: at(t)[0] - ambient_pa, lowest, temperature_k, xtol=1e-10)
     low, high = lowest, temperature_k
     golden = (math.sqrt(5) - 1) / 2
@@ -149,6 +149,10 @@ class IsothermalHEM:
         grid = ambient_mass + (top - ambient_mass) * np.linspace(0, 1, nodes * 2 // 3) ** 3
         if self.gas_kg > self.knee_kg:
             grid = np.concatenate([grid, np.linspace(self.knee_kg, self.gas_kg, nodes // 3)[1:]])
+        # A warm, liquid-full cartridge drops steeply to its vapour pressure as the first gas leaves.
+        full = _saturation(temperature_k)[1] * self.volume_m3
+        if full < self.gas_kg:
+            grid = np.unique(np.concatenate([grid, np.linspace(full, self.gas_kg, nodes // 6)]))
         rows = []
         for mass in grid:
             state = reservoir(mass, self.volume_m3, temperature_k)
