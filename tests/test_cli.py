@@ -35,7 +35,7 @@ def test_wrong_words_are_refused(words, capsys):
     assert stop.value.code == 2
 
 
-@pytest.mark.parametrize("module", ["mesh", "cartridge", "effects"])
+@pytest.mark.parametrize("module", ["mesh", "cartridge", "effects", "full", "pictures"])
 def test_other_modules_answer_for_themselves(module, capsys):
     with pytest.raises(SystemExit) as stop:
         main([module, "--help"])

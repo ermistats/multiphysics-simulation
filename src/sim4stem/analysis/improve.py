@@ -58,6 +58,10 @@ def improve(flat, changes, budget=float("inf")):
     table["mass_g"] = np.maximum(table["mass_g"], min(MINIMUM_MASS_G, flat["mass_g"]))
     low, high = WHEEL_DIAMETER_MM
     allowed = (table["wheel_diameter_mm"] >= low) & (table["wheel_diameter_mm"] <= high)
+    for name in flat:                       # a change cannot take more away than there is
+        if name not in ("incline_percent", "temperature_c"):
+            allowed &= table[name] > 0
+    allowed &= table["incline_percent"] >= 0
     allowed[0] = True
     effort = bits @ np.array([change.effort for change in changes], float)
     times = np.full(2 ** k, np.nan)

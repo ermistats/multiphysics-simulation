@@ -97,7 +97,7 @@ Thrust, hole, drag and friction left open together over wide ranges [A], one car
 
 ### 4. Can seven cars a few milliseconds apart be ranked?
 
-Not from eight runs. Runs of **each** car until the faster of two has the better mean with 95 % probability [D]:
+Not from eight runs. Runs of **each** car until the faster of two has the better mean with 95 % probability [D]. This is the chance of the right order, not a significance test: for a 5 ms gap a two-sided test at 5 % with 80 % power needs 252 runs at 20 ms of scatter and 1570 at 50 ms. The scatter of single runs read from the paper's Figure 7 is 10 to 75 ms per car, 52 ms pooled:
 
 | True gap | scatter 20 ms | 35 ms | 50 ms |
 |---:|---:|---:|---:|
@@ -139,7 +139,7 @@ Not from eight runs. Runs of **each** car until the faster of two has the better
 ## Limits
 
 * Doubts marked [A] are judgements. Table 1 gives sampling uncertainty only.
-* Everything is conditional on the paper's isothermal model. From 24 °C with the nominal fill, `cartridge/hem.py` stops with a `TypeError` (liquid-full cartridge), and so do these tools.
+* Everything is conditional on the paper's isothermal model. Above about 20 °C with the nominal fill the cartridge is full of liquid; that case is handled and tested up to 30 °C.
 * Shapley shares depend on which inputs are called separate: mass also moves the resistance, because the start-grade force is mass times grade.
 
 ## Sources

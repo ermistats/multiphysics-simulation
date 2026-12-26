@@ -79,13 +79,13 @@ class World:
 
     @cached_property
     def force_curve(self):
-        forces = np.array([0.0, 0.01, 0.03, 0.06, 0.1, 0.15, 0.2, 0.3, 0.45])
+        forces = np.array([0.0, 0.01, 0.03, 0.06, 0.1, 0.15, 0.2, 0.3, 0.45, 0.6, 0.7])          # the incline it stands for ends at the car's weight, 0.77 N
         return np.array([self.pushed_back(force) for force in forces]), forces
 
     def equivalent_force(self, cost_ms):
-        """The constant force that costs the same time (a straight line below zero)."""
+        """The constant force that costs the same time: a straight line below zero, nan above the largest force tried."""
         costs, forces = self.force_curve
-        return float(np.interp(cost_ms, costs, forces) if cost_ms > 0 else cost_ms * forces[1] / costs[1])
+        return float(np.interp(cost_ms, costs, forces, right=np.nan) if cost_ms > 0 else cost_ms * forces[1] / costs[1])
 
     def scaled_thrust(self, factor):
         """The same discharge with a thrust larger by this factor."""

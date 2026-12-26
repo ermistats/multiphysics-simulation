@@ -7,11 +7,14 @@
     sim4stem mesh       a 3D model in, the engine's inputs and rule checks out
     sim4stem cartridge  the same race with every cartridge model, simplest to fullest
     sim4stem effects    what slip, lift-off, weave, bearings and joints cost
+    sim4stem full       every layer of physics in one race, added one by one
+    sim4stem pictures   simulate again and draw the pictures of the README (needs a Mac's GPU for the air)
 """
 
 import argparse
 from importlib import import_module
 
+from . import plausible
 from .models import paper
 
 CAR = {     # option: (field of Car and of analysis.ensemble, help)
@@ -23,13 +26,14 @@ CAR = {     # option: (field of Car and of analysis.ensemble, help)
 }
 ELSEWHERE = {"mesh": ("geometry.report", "a 3D model in, the engine's inputs and rule checks out"),
              "cartridge": ("cartridge.closures", "the same race with every cartridge model"),
-             "effects": ("mechanics.study", "what slip, lift-off, weave, bearings and joints cost")}
+             "effects": ("mechanics.study", "what slip, lift-off, weave, bearings and joints cost"),
+             "full": ("models.full", "every layer of physics in one race, added one by one"),
+             "pictures": ("figures.__main__", "simulate again and draw the pictures of the README")}
 
 
 def _flat(given):
     from .analysis import ensemble
-    return ensemble.inputs(**{field: getattr(given, option) for option, (field, _) in CAR.items()},
-                           temperature_c=given.temperature)
+    return ensemble.inputs(**_given(given))
 
 
 def _change(text):
@@ -40,6 +44,15 @@ def _change(text):
         return ("temperature_c" if name == "temperature" else CAR[name][0]), float(value)
     except ValueError:
         raise argparse.ArgumentTypeError(f"{text!r} needs a number, as in drag=0.8") from None
+
+
+def _usable(flat):
+    for note in plausible.check(flat):
+        print(f"Check this: {note}")
+
+
+def _given(given):
+    return {**{field: getattr(given, option) for option, (field, _) in CAR.items()}, "temperature_c": given.temperature}
 
 
 def _race(given):
@@ -60,6 +73,7 @@ def _explain(given):
 def _compare(given):
     from .analysis.explain import explain_difference
     first = _flat(given)
+    _usable(dict(given.changes))
     print("\n".join(explain_difference(first, {**first, **dict(given.changes)}, names=("this car", "the changed car")).sentences))
 
 
@@ -83,5 +97,9 @@ def main(argv=None):
         return import_module(f".{ELSEWHERE[given.command][0]}", __package__).main(rest) or 0
     if rest:
         parser.error(f"unrecognized arguments: {' '.join(rest)}")
-    given.run(given)
+    try:
+        _usable(_given(given))
+        given.run(given)
+    except ValueError as problem:
+        parser.error(str(problem))
     return 0

@@ -10,8 +10,12 @@ the drag found here goes back to it as `side_drag`.
     sideways slip of an axle    u = y' +- l psi' - v (psi + toe)
     its force                   F = -mu N u / sqrt(u^2 + (v - s)^2 + (v d)^2 + u0^2)
 
-The slip v - s of a wheel that is spinning up takes its share of the friction, so a sliding
-wheel barely steers. d is the creep limit: a hard wheel grips fully below about 0.001 rad.
+The slip v - s of a sliding wheel takes its share of the friction, so it barely steers. A wheel
+that rolls has no such slip, but the track force X that spins it up uses friction as well, and only
+
+    sqrt((mu N)^2 - X^2)
+
+is left for steering. d is the creep limit: a hard wheel grips fully below about 0.001 rad.
 P comes from the taut line (tether.py), T_y and M_T from a cartridge that does not push
 straight. What the forward motion pays is
 
@@ -66,8 +70,11 @@ def weave(run, alignment=Alignment(), line=Line(), friction=0.3, com_to_front_m=
     front_toe, rear_toe = math.radians(alignment.front_toe_deg), math.radians(alignment.rear_toe_deg)
     side = math.sin(math.radians(alignment.thrust_side_deg))
     to_front_guide = line.guide_spacing_m - com_to_rear_guide_m
-    columns = np.array([run.x, run.v, run.v - run.front_rim, run.v - run.rear_rim, run.front_load, run.rear_load,
-                        run.mass, run.thrust])
+    slips = np.array([run.v - run.front_rim, run.v - run.rear_rim])
+    loads, spinning = np.array([run.front_load, run.rear_load]), np.array([run.front_track, run.rear_track])
+    rolls = np.abs(slips) <= 1e-6 * np.maximum(run.v, 1e-3)
+    limits = np.where(rolls, np.sqrt(np.maximum((friction * loads) ** 2 - spinning ** 2, 0.0)), friction * loads)
+    columns = np.array([run.x, run.v, *slips, *limits, run.mass, run.thrust])
 
     def along(t):
         position = np.searchsorted(run.t, t, side="right") - 1
@@ -77,11 +84,11 @@ def weave(run, alignment=Alignment(), line=Line(), friction=0.3, com_to_front_m=
 
     def forces(t, state):
         y, psi, speed, turn = state
-        x, v, slip_f, slip_r, load_f, load_r, mass, thrust = along(t)
+        x, v, slip_f, slip_r, limit_f, limit_r, mass, thrust = along(t)
         push = []
-        for arm, toe, slip, load in ((com_to_front_m, front_toe, slip_f, load_f), (-com_to_rear_m, rear_toe, slip_r, load_r)):
+        for arm, toe, slip, limit in ((com_to_front_m, front_toe, slip_f, limit_f), (-com_to_rear_m, rear_toe, slip_r, limit_r)):
             u = speed + arm * turn - v * (psi + toe)
-            push.append(-friction * load * u / math.sqrt(u * u + slip * slip + (v * creep_limit) ** 2 + creep_speed ** 2))
+            push.append(-limit * u / math.sqrt(u * u + slip * slip + (v * creep_limit) ** 2 + creep_speed ** 2))
         rear, front = line.pull(x, y - com_to_rear_guide_m * psi, y + to_front_guide * psi)
         return push, rear, front, mass, thrust
 

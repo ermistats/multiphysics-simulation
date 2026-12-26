@@ -1,6 +1,8 @@
 # Mechanics: the car as a real body
 
-Question: is a point mass with one constant resistance good enough? Answer: for the bearings, the rolling and the pitch, nearly (each below about 10 ms with good parts). For the guides on the tether line, probably not: the model predicts 5-65 ms there, and one overhead video can confirm or reject it. None of it makes the website model's 0.50 N: realistic cars reach 0.05 N, and every effect at its worst at the same time 0.38 N.
+Question: is a point mass with one constant resistance good enough? Answer: for the bearings, the rolling and the pitch, nearly (each below about 10 ms with good parts). For the guides on the tether line, probably not: the model predicts 5-55 ms there, and one overhead video can confirm or reject it. None of it is a likely source of the website model's 0.50 N: a nominal car reaches 0.02 N, and every effect here at its worst at the same time 0.31 N.
+
+**Corrected on 26 December 2026 after an independent review.** The first version gave a wheel that was being spun up its full sideways grip as well, which made the weave 6 to 28 ms too expensive. All numbers below are recomputed. The reviewer's own model, with every motion solved together, gives +16 to +55 ms (paper) and +4 to +14 ms (website) for the weave.
 
 ## What was built and what it showed
 
@@ -15,7 +17,7 @@ Question: is a point mass with one constant resistance good enough? Answer: for 
 | `bench.py` | Turns coast times into forces with their errors; what any test resolves |
 | `study.py` | The tables below: `PYTHONPATH=src .venv/bin/python -m sim4stem.mechanics.study` (about 2 min; or name `ranking`, `launch`, `force`, `bench`) |
 
-**Checks** (`tests/test_mechanics.py`, 34 tests, 10-20 s). With the extras off, the finish times of cars A and B equal the existing solver's within 2e-9 s, and the table thrust agrees with `fastrace` within 2 microseconds. Friction and load limits hold at every instant of nine races. Against theory: exact sliding launch and sliding under braking, grip limit and lift-off thrust; energy balance of the car on its front axle; energy balance of the weave; swing frequency on the line; drift of crooked axles; minimum-energy string; capstan law and catenary; von Karman's disc solved again; Hertz contact integrated; joint shock against an oscillator; closed-form coast. The published spin-down curve comes back from its torque. The fitted coast errors match the scatter of 30 noisy fits.
+**Checks** (`tests/test_mechanics.py`, 40 tests, 10-20 s). With the extras off, the finish times of cars A and B equal the existing solver's within 2e-9 s, and the table thrust agrees with `fastrace` within 2 microseconds. Friction and load limits hold at every instant of nine races. Against theory: exact sliding launch and sliding under braking, grip limit and lift-off thrust; energy balance of the car on its front axle; energy balance of the weave; swing frequency on the line; drift of crooked axles; minimum-energy string; capstan law and catenary; von Karman's disc solved again; Hertz contact integrated; joint shock against an oscillator; closed-form coast. The published spin-down curve comes back from its torque. The fitted coast errors match the scatter of 30 noisy fits.
 
 ### Ranking on car A (derived; ranges assumed unless noted)
 
@@ -23,8 +25,8 @@ Question: is a point mass with one constant resistance good enough? Answer: for 
 
 | Effect: low / high case | Paper, ms | Website, ms | Same as, N |
 |---|---:|---:|---:|
-| Weave against the line, guide friction 0.15 / 0.5 (published values) | +19 / +66 | +10 / +52 | 0.04 / 0.18 |
-| The same at guide friction 0.3, wheel grip 0.15 / 0.5 | +7 / +60 | +5 / +49 | 0.02 / 0.17 |
+| Weave against the line, wheel grip 0.15 / 0.5 at guide friction 0.3 | +6 / +54 | +5 / +41 | 0.02 / 0.14 |
+| The same, guide friction 0.15 / 0.5 (quoted by teams; not checked by us) | +13 / +43 | +7 / +25 | 0.03 / 0.09 |
 | Ball bearings with wheel windage: best / light machine oil (published rig) | +7 / +31 | +6 / +26 | 0.02 / 0.09 |
 | Track joints every 2 m, step 0.1 / 0.5 mm | +1 / +22 | +1 / +15 | 0.00 / 0.05 |
 | Ball bearings alone, Palmgren, 10 / 100 mm2/s | +3 / +16 | +3 / +12 | 0.01 / 0.04 |
@@ -40,8 +42,8 @@ Question: is a point mass with one constant resistance good enough? Answer: for 
 | Guides holding the line 1.5 / 5 mm too high | 0 / +2 | 0 / 0 | 0.00 |
 | Wheel windage, smooth disc | +2 | +1 | 0.01 |
 | Rolling hysteresis, hard / rubbery track | 0.0 / +0.4 | 0.0 / +0.3 | 0.00 |
-| **All at once, nominal:** grip 0.3, guide friction 0.3, best bearings | +34 | +14 | 0.05 |
-| **All at once, worst:** grip 0.5, guides 0.5, light oil, 0.5 mm joints, 2 deg toe | +166 | +132 | 0.38 |
+| **All at once, nominal:** grip 0.3, guide friction 0.3, best bearings | +20 | +7 | 0.02 |
+| **All at once, worst:** grip 0.5, guides 0.5, light oil, 0.5 mm joints, 2 deg toe | +135 | +100 | 0.31 |
 
 The nominal losses are partly paid back by the sliding wheels.
 
@@ -55,18 +57,18 @@ The nominal losses are partly paid back by the sliding wheels.
 
 ### The weave
 
-A rear axle that slides or floats has no sideways grip, while the front one is overloaded. The car then wants to turn round, the guides hold it, and it swings between them: 3-4 deg of yaw, 30-40 mm of sway, 0.26 N (paper) or 0.22 N (website) mean load on the guides. Times friction 0.3 this is +38 / +20 ms.
+A rear axle that slides or floats has no sideways grip, while the front one is overloaded. The car then wants to turn round, the guides hold it, and it swings between them: about 3 deg of yaw, 25-40 mm of sway, 0.18 N (paper) or 0.17 N (website) mean load on the guides. Times friction 0.3 this is +25 / +15 ms.
 
-* It hardly depends on how crooked the car is (a heading error of 0.001 deg still gives 28 / 15 ms). It depends on grip and guide friction, less on tension (paper: 44 ms at 5 N, 29 ms at 50 N).
-* If the wheels never slid or unloaded it would be 9 / 6 ms. Lowering the thrust line from 35 to 30 mm cuts it to 29 / 8 ms; with the sliding included the whole gain is 5 / 15 ms.
-* Skid and weave together over grip 0.2 / 0.3 / 0.4: -4 / +29 / +42 ms (website: -11 / +11 / +33). Dust on wheels or track could make a large part of the 20-50 ms between runs. This is a hypothesis.
-* **Not validated.** Left out: the aerodynamic yaw moment (by a rough estimate 10-15 % of the line's), the drag added by yaw, sideways friction in the guides. The chassis numbers are assumed. A published portfolio reports a race model of its own where guide friction 0.15 -> 0.5 costs 36 ms; here it costs 47 / 42 ms. That is another model, not a measurement.
+* It hardly depends on how crooked the car is: the three assumed misalignments differ by 1 ms. It depends on grip and guide friction.
+* If the wheels never slid or unloaded it would be 7 / 6 ms. Lowering the thrust line from 35 to 30 mm cuts it to 13 / 8 ms.
+* Skid and weave together over grip 0.2 / 0.3 / 0.4: -5 / +16 / +33 ms (website: -11 / +6 / +22). Dust on wheels or track could make a large part of the 20-50 ms between runs. This is a hypothesis.
+* **Not validated.** Left out: the aerodynamic yaw moment (by a rough estimate 10-15 % of the line's), the drag added by yaw, sideways friction in the guides. The chassis numbers are assumed. A published portfolio reports a race model of its own where guide friction 0.15 -> 0.5 costs 36 ms; here it costs 30 / 18 ms. That is another model, not a measurement.
 
 ### The website's 0.50 N
 
-**What cannot make it.** All the car's weight is 0.77 N at the start and 0.69 N when empty. Four *locked* wheels sliding at friction 0.3 give 0.21-0.23 N, at 0.5 about 0.37 N; 0.50 N would need a coefficient of 0.7. So bearings, rolling, toe, pitch and starting friction are excluded together, not one by one. The incline test itself gives 0.0174 N, 29 times less.
+**What is far too small.** All the car's weight is 0.77 N at the start and 0.69 N when empty. Four *locked* wheels sliding at friction 0.3 give 0.21-0.23 N, at 0.5 about 0.37 N; 0.50 N would need a coefficient of 0.7. So bearings, rolling, toe, pitch and starting friction are excluded together, not one by one. The incline test itself gives 0.0174 N, 29 times less.
 
-**What can add to it.** The guides, because they feel the line (9.8 N) and not the weight: up to about 0.2 N with bad guides or high grip. Poor bearings at speed: up to about 0.1 N. Joints: up to 0.05 N if the steps are 0.5 mm. A car with every effect at its worst at once reaches 0.38 N, a nominal one 0.05 N. That corner would just cover cars A and B (0.40 and 0.38 N at 10.6 cm2), but not the 0.50 N fitted over all seven cars, and it would have to hold for every car.
+**What can add to it.** The guides, because they feel the line (9.8 N) and not the weight: up to about 0.14 N with bad guides or high grip. Poor bearings at speed: up to about 0.1 N. Joints: up to 0.05 N if the steps are 0.5 mm. A car with every effect at its worst at once reaches 0.31 N, a nominal one 0.02 N. That is one bad corner, not an upper limit: a slacker line, joints every metre or a centre of mass further forward add to it. Friction alone is therefore implausible for all seven cars, not impossible.
 
 **What most likely is behind it.** The force was fitted with a drag area of 10.6 cm2 for every car. The paper's CFD inputs (0.648-1.148 N at 20 m/s) are 26.6-47.0 cm2. The website's own speed-squared version of the force, 10.6 + 25.2 = 35.8 cm2, falls inside that range.
 
@@ -115,12 +117,12 @@ Guide friction +-0.04, wheel grip +-0.02 and bearing loss +-70 % also cost 5 ms 
 
 Costs in ms are for car A, from the runs above unless stated.
 
-1. **Yaw aerodynamics in the weave.** Add Y = q S C_Yb psi and N = q S l C_nb psi, and CdA(psi), to `lateral.py`. *Why:* the largest and least certain effect here, 5-65 ms; every 1 % of extra drag in yaw is 2.8 ms. *Needs:* CFD at 0, 2, 5 deg. *Check:* overhead video, yaw and sway against time. *Effort* M. *Risk:* side coefficients of small wheeled bodies are uncertain.
+1. **Yaw aerodynamics in the weave.** Add Y = q S C_Yb psi and N = q S l C_nb psi, and CdA(psi), to `lateral.py`. *Why:* the largest and least certain effect here, 5-55 ms; every 1 % of extra drag in yaw is 2.8 ms. *Needs:* CFD at 0, 2, 5 deg. *Check:* overhead video, yaw and sway against time. *Effort* M. *Risk:* side coefficients of small wheeled bodies are uncertain.
 2. **One estimator for thrust and resistance.** Least squares over coasts, finish speed and filmed races together, p = (thrust scale, c0, c1, c2, grip). *Why:* decides the paper-or-website question; the force error falls from +-0.13 N to a few mN once coasts are added. *Needs:* the tests above. *Check:* leave one race out. *Effort* M. *Risk:* cartridges scatter by several per cent, so each race needs its own thrust scale.
 3. **Coast-down tool for teams.** Marks and times in, forces and race-time error out. `fit_coast` and `Measured` exist; a command and a one-page protocol are missing. *Why:* replaces the incline proxy, which misses +7 to +31 ms of bearing loss. *Check:* synthetic data (done), then a car with added weights. *Effort* S. *Risk:* the line and the 4 m/s launch must be repeatable.
 4. **Chassis from the 3D model.** Feed the centre of mass, wheelbase and chamber angle of `geometry/car.py` into `Chassis`, and map the lift-off thrust T* = m g b / (h_T' - h' m / (m + m_rot)). *Why:* 5 mm of thrust height is worth 5 ms (paper) or 15 ms (website). *Check:* side video. *Effort* S. *Risk:* the CAD density.
 5. **Wheel-inertia advice that knows about sliding.** d(time)/dI for each axle with measured grip. *Why:* the rolling model overstates lighter wheels by 45-75 %. *Needs:* grip. *Check:* the same car with two wheel sets, 10 runs each. *Effort* S. *Risk:* 4 ms is hard to see in the scatter.
-6. **Grip as the cause of scatter.** Draw grip and guide friction per run and compare the spread with repeat runs. *Why:* grip 0.2 to 0.4 moves the time by 44-46 ms. *Needs:* tilt tests before and after cleaning. *Check:* two sets of runs, wiped and unwiped wheels. *Effort* S. *Risk:* the cartridge scatter hides it.
+6. **Grip as the cause of scatter.** Draw grip and guide friction per run and compare the spread with repeat runs. *Why:* grip 0.2 to 0.4 moves the time by 33-37 ms. *Needs:* tilt tests before and after cleaning. *Check:* two sets of runs, wiped and unwiped wheels. *Effort* S. *Risk:* the cartridge scatter hides it.
 7. **Bearing loss fitted from a team's spin-down.** Fit I dw/dt = -(M0 + k1 w + k2 w^1.5) to a tachometer or audio track. *Why:* +7 to +31 ms between published cases. *Check:* the same wheel with a ring of known inertia. *Effort* S. *Risk:* the unloaded wheel misses load friction (below 1 ms for ball bearings).
 8. **Real track profile.** Replace the assumed joints with a measured z(x) and integrate m z'' = k (z_track - z) with contact loss. *Why:* 1-22 ms, growing with the square of the step. *Needs:* feeler gauge at each joint. *Check:* accelerometer on a rolling car. *Effort* M. *Risk:* contact stiffness, assumed 5e5 N/m.
 9. **Pitch and drag together.** CdA(theta) and lift(theta) from CFD in the airborne phase. *Why:* 2.7 deg nose down for 0.23 s; 1 % of drag is 2.8 ms over the whole race, less here. *Check:* side video for the angle. *Effort* M.

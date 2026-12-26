@@ -67,7 +67,7 @@ def _on_isentrope(temperature_k, entropy, rho_guess):
     if temperature_k < eos_.TC:
         p, rho_l, rho_v, h_l, h_v, s_l, s_v = _saturation(temperature_k)
         if entropy < s_l:
-            # Liquid-full cartridge (above about 23.5 C at the nominal fill): denser than saturated liquid.
+            # Liquid-full cartridge (above about 20 C at the nominal fill): denser than saturated liquid.
             rho = brentq(lambda r: eos_.eos(r, temperature_k)["s"] - entropy, rho_l * (1 - 1e-9), 1400.0, xtol=1e-9)
             state = eos_.eos(rho, temperature_k)
             return state["p"], rho, state["h"]

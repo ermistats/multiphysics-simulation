@@ -441,14 +441,25 @@ def analyse(source, unit=None, density=None, weighed=None, resolution=1e-4):
     impossible = [f"{name}={value:g}" for name, value in density.items() if not 0 < value < 23]      # osmium is 22.6
     if impossible:
         raise ValueError(f"Densities are in g/cm3 (water is 1), so these cannot be right: {', '.join(impossible)}.")
+    names = [s.name or (r if r == "body" else f"{r} {roles[:i + 1].count(r)}") for i, (s, r) in enumerate(zip(shells, roles))]
+    strangers = [name for name in {**density, **weighed} if name not in names and name not in roles and name != "*"]
+    if strangers or "*" in weighed:
+        raise ValueError(f"No body is called {', '.join(strangers) or '*'}. This model has: {', '.join(sorted({*names, *roles}))}.")
+    for name, grams in weighed.items():
+        count = names.count(name) or roles.count(name)
+        if count > 1:
+            warnings.append(f"The weighed {grams:g} g was given to each of the {count} bodies called {name}, not to all of them together.")
     bodies = []
     for i, shell in enumerate(shells):
         mesh = shell.mesh.placed(rotation, offset)
         moments = measure.moments(mesh)
-        name = shell.name or (roles[i] if roles[i] == "body" else f"{roles[i]} {roles[:i + 1].count(roles[i])}")
+        name = names[i]
         grams = weighed.get(name, weighed.get(roles[i]))
         given = density.get(name, density.get(roles[i], density.get("*")))
         value = grams * 1e-3 / moments.volume if grams is not None else None if given is None else given * 1e3
+        if grams is not None and not 0 < value < 23e3:
+            raise ValueError(f"{name} cannot weigh {grams:g} g: with its {moments.volume * 1e6:.2f} cm3 that is {value * 1e-3:.3g} g/cm3. "
+                             "Masses are in grams, for one body.")
         bodies.append(Body(name, roles[i], mesh, shell.closed, moments, measure.area(mesh), value))
     wheels = [_wheel(g, [bodies[i] for i in g["members"]], rotation, offset, axis) for g in groups]
     wheels.sort(key=lambda w: (w.axle, w.side))

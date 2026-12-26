@@ -305,7 +305,8 @@ def still(x=9.0, v=0.0, thrust=0.0, seconds=2.0, load=0.4, samples=2000):
     t = np.linspace(0, seconds, samples)
     flat = np.ones_like(t)
     return SimpleNamespace(t=t, x=x + v * t, v=v * flat, front_rim=v * flat, rear_rim=v * flat,
-                           front_load=load * flat, rear_load=load * flat, mass=0.08 * flat, thrust=thrust * flat)
+                           front_load=load * flat, rear_load=load * flat,
+                           front_track=0 * flat, rear_track=0 * flat, mass=0.08 * flat, thrust=thrust * flat)
 
 
 def test_car_on_a_string_swings_at_the_analytic_frequency():
@@ -373,3 +374,79 @@ def test_coast_fit_recovers_the_forces_with_an_honest_error():
     scatter = np.std([fit[0] for fit in fits], axis=0, ddof=1)
     claimed = np.sqrt(np.diag(fits[0][1]))
     assert np.all((scatter / claimed > 0.65) & (scatter / claimed < 1.5))
+
+
+# --- found by the independent review: friction counted twice, and bugs that no test noticed -------
+
+def steady(front_track=0.0, front_rim=10.0, n=2001, load=0.4):
+    """A PlanarRun at a constant 10 m/s for one second."""
+    t, one = np.linspace(0, 1, n), np.ones(n)
+    return vehicle.PlanarRun(1.0, 10.0, t, 10 * t, 10 * one, front_rim * one, 10 * one, 0 * one, 0.08 * one, 0 * one, load * one, load * one,
+                             front_track * one, 0 * one, 0 * one, 0 * one)
+
+
+def test_a_wheel_that_is_spinning_up_steers_only_with_the_friction_left():
+    """At friction 0.3 and 0.4 N of load, 0.072 N of spin-up leaves sqrt(0.12^2 - 0.072^2) = 0.096 N."""
+    crooked, loose = lateral.Alignment(front_toe_deg=5.0), Line(tension_n=1e-9)
+    settings = dict(friction=0.3, com_to_front_m=0.065, com_to_rear_m=0.065, gyration_m=1e3)      # the car cannot turn
+
+    def pushed(run):
+        run.rear_load[:] = 0.0          # the straight rear axle would hold the car
+        side = lateral.weave(run, crooked, loose, **settings)
+        return 0.08 * np.gradient(np.gradient(side.y, side.t), side.t)[20]
+    assert pushed(steady()) == pytest.approx(0.12, rel=0.01)
+    assert pushed(steady(front_track=0.072)) == pytest.approx(0.096, rel=0.01)
+    assert pushed(steady(front_track=0.2)) == pytest.approx(0.0, abs=1e-4)
+
+
+def test_no_tyre_ever_uses_more_friction_than_it_has():
+    from sim4stem.mechanics import study
+    world, line = study.World(), Line()
+    run = world.run(chassis=vehicle.Chassis(), grip=study.GRIP, line=line)
+    side = lateral.weave(run, study.CREW[0], line, study.GRIP[1], *world.arms(vehicle.Chassis()))
+    behind, ahead, guide = world.arms(vehicle.Chassis())
+    speed, turn = np.gradient(side.y, side.t), np.gradient(side.heading, side.t)
+    # Sideways forces from the motion itself: two equations, two unknown axle forces.
+    reach = line.guide_spacing_m - guide
+    across = run.mass * np.gradient(speed, side.t) + side.rear_guide + side.front_guide - run.thrust * (math.radians(0.1) + side.heading)
+    moment = run.mass * 0.055 ** 2 * np.gradient(turn, side.t) + reach * side.front_guide - guide * side.rear_guide + run.thrust * 0.3e-3
+    front = (ahead * across + moment) / (behind + ahead)
+    rolling = (np.abs(run.v - run.front_rim) < 1e-9) & (run.t > 0.05) & (run.t < 1.15)
+    used = np.hypot(front, run.front_track)[rolling] / run.front_load[rolling]
+    assert np.percentile(used, 98) < 0.31
+
+
+def test_side_drag_is_paid_once_by_the_race():
+    push, wall = Push(1.0), 0.25
+    plain, dragged = (vehicle.race(PLAIN, push, side_drag=d, track_m=5.0) for d in (None, lambda x: wall))
+    assert (plain.finish_time / dragged.finish_time) ** 2 == pytest.approx(1.0 - wall, rel=1e-4)      # t^2 = 2 x M / F
+
+
+def test_drag_and_rear_lift_turn_the_car_the_right_way():
+    """Coasting at 10 m/s without a line: moments about the front contact, written out here."""
+    car = PLAIN.with_(drag_ref_n=0.5)
+    chassis = vehicle.Chassis(drag_height_mm=40.0, lift_area_rear_cm2=5.0)
+    still = Push(0.0)
+    eq = vehicle._Equations(car, still, chassis, None, None, None, None, None, 1.22)
+    now = eq.solve(0.0, [0.0, 10.0, 10.0, 10.0, 0.0, 0.0, still.gas_kg], vehicle._Contact())
+    m, base, r = car.loaded_kg, 0.130, 0.014
+    behind, height, _ = chassis.balance(0.05, 0.03, r)
+    drag, lift = 0.5 * 1.22 * 100 * car.drag_area_m2, 0.5 * 1.22 * 100 * 5e-4
+    braking = -now.a
+    rear = (m * GRAVITY * behind + drag * 0.040 - lift * base - m * braking * (height + r) - car.rotational_kg * braking * r) / base
+    assert now.loads[1] == pytest.approx(rear, abs=1e-6)
+
+
+def test_the_published_wheel_brakes_with_its_published_torque():
+    """Both wheels of an axle: force at the rim = 2 x torque / radius."""
+    wheel, speed, radius = resistance.TestedWheel(), 15.0, 0.0142
+    c, force = wheel.terms(speed)
+    assert c == 0 and force == pytest.approx(2 * wheel.torque(speed / radius * resistance.RPM) / radius, rel=1e-9)
+    assert 1e-3 < force < 0.05
+
+
+def test_equivalent_force_does_not_stop_at_the_end_of_its_table():
+    from sim4stem.mechanics import study
+    world = study.World(paper.CAR_A.resistance_n)
+    assert world.equivalent_force(world.pushed_back(0.52)) == pytest.approx(0.52, abs=0.01)
+    assert math.isnan(world.equivalent_force(5000.0))

@@ -3,6 +3,7 @@
 
 import argparse
 
+from .. import plausible
 from ..models import paper
 from . import rules
 from .car import analyse, engine_car, missing
@@ -60,11 +61,20 @@ def main(argv=None):
     parser.add_argument("--drag", type=float, help="drag at 20 m/s and 1.22 kg/m3, N")
     parser.add_argument("--incline", type=float, help="grade at which it starts to roll, percent")
     given = parser.parse_args(argv)
-    car = analyse(given.file, given.unit, _pairs(given.density), _pairs(given.weighed))
+    try:
+        car = analyse(given.file, given.unit, _pairs(given.density), _pairs(given.weighed))
+    except ValueError as problem:
+        parser.error(str(problem))
     print(describe(car, rules.check(car)))
     if given.drag is None or given.incline is None:
         print("\nNo finish time: give --drag and --incline.")
         return 0
-    run = paper.simulate(engine_car(car, given.drag, given.incline, given.mass))
+    try:
+        ready = engine_car(car, given.drag, given.incline, given.mass)
+        for note in plausible.check(vars(ready)):
+            print(f"Check this: {note}")
+    except ValueError as problem:
+        parser.error(str(problem))
+    run = paper.simulate(ready)
     print(f"\nFinish time   {run.finish_time:.4f} s at {run.finish_speed:.2f} m/s (the paper's model; drag and incline as given)")
     return 0

@@ -2,6 +2,42 @@
 
 Coupled simulation of small vehicles driven by a high-pressure two-phase gas discharge: real-fluid thermodynamics, choked flow and vehicle dynamics, solved together and checked against exact solutions and published data. Around that core sit a boiling cartridge with wall heat transfer, a planar vehicle with slip, lift-off and tether dynamics, 3D model analysis, exact sensitivities and explanations of every result. CO2-powered model race cars are the first application and the source of its race data.
 
+![Vortices behind a car, solved and drawn on the GPU](docs/images/wake.png)
+
+## What it computes
+
+**The air.** 18 million cells of moving air around a 3D model, with rolling wheels on a moving road. The solver and the ray tracer that draws it both run on the GPU.
+
+| | |
+|---|---|
+| ![The wake in slow motion](docs/images/wake.gif) | ![Pressure on the car](docs/images/pressure.png) |
+
+![Cuts through the air](docs/images/air-cuts.png)
+
+**The cartridge.** CO2 that boils, cools and freezes while it leaves through a 1 mm hole, with heat from the steel shell.
+
+![Thrust, pressure, temperature and gas left](docs/images/cartridge.png)
+
+**The race, and why it takes as long as it does.**
+
+| | |
+|---|---|
+| ![Forces and speed along the track](docs/images/race.png) | ![Where the time goes](docs/images/time-budget.png) |
+
+![Finish time of 40,000 virtual cars](docs/images/design-map.png)
+
+**The car as a real body.** The rear axle lifts, the wheels skid, and the car weaves along its tether line.
+
+![Axle loads, wheel slip and weave](docs/images/moving-car.png)
+
+**Everything coupled.** One race with every layer, added one at a time and compared with the measured time.
+
+![Finish time as physics is added](docs/images/layers.png)
+
+The layers above the paper's model use assumed grip, balance and misalignment. They do not bring either car closer to its measured time (car A 82 ms slow, car B 21 ms fast; the paper's model misses by 58 and 19 ms), so they are predictions to test, not a better answer yet. The air is a coarse simulation: it shows where the flow goes, but its drag number is not good enough for the race model (`docs/ideas/cfd.md`).
+
+Draw them all again with `sim4stem pictures`.
+
 ## What is inside
 
 | Module | What it does |
@@ -15,6 +51,9 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 | `mechanics/` | The car as a planar body: wheel slip, rear-axle lift, bearings, track joints, the tether line and the weave against it |
 | `geometry/` | A 3D model in: volumes, balance, wheel inertia, frontal area, cartridge chamber and checks against the 2026 regulations |
 | `analysis/` | Why a time is what it is, why one car beats another, exact sensitivities, and the best changes for a given effort |
+| `cfd/` | A 3D lattice Boltzmann wind tunnel on the GPU (Metal), with moving and spinning walls |
+| `figures/` | The pictures above, and the GPU ray tracer that draws the air |
+| `models/full.py` | Every layer in one coupled race |
 | `models/paper.py` | The manuscript's model. Nothing is fitted to race times |
 | `models/site.py` | The website's two calibrated models, pinned as references |
 
@@ -36,6 +75,8 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 | `sim4stem mesh car.stl --density body=0.19 --weighed wheel=1.75` | What does the 3D model say? |
 | `sim4stem cartridge` | How much does the cartridge model matter? |
 | `sim4stem effects` | What do slip, lift-off, weave, bearings and joints cost? |
+| `sim4stem full` | What does each layer of physics do to the time? |
+| `sim4stem pictures wake` | Simulate again and draw one picture, or all of them |
 
 `explain` and `compare` use the paper's model. The richer cartridge and mechanics are predictions that still need the tests described in `docs/ideas/`.
 
