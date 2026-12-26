@@ -450,3 +450,40 @@ def test_equivalent_force_does_not_stop_at_the_end_of_its_table():
     world = study.World(paper.CAR_A.resistance_n)
     assert world.equivalent_force(world.pushed_back(0.52)) == pytest.approx(0.52, abs=0.01)
     assert math.isnan(world.equivalent_force(5000.0))
+
+
+def test_guides_rub_with_their_friction_times_their_load():
+    line = Line(friction=0.4)
+    side = lateral.weave(still(v=10.0, x=0.0, thrust=2.0, seconds=1.0), lateral.Alignment(thrust_side_deg=1.0), line, friction=0.0)
+    assert side.guide_load.max() > 0.02
+    np.testing.assert_allclose(side.drag, 0.4 * side.guide_load, atol=1e-12)
+
+
+def test_a_sliding_wheel_steers_with_the_share_its_slip_leaves():
+    """Slip 2 m/s forward and v sin(5 deg) sideways: the friction points along their sum."""
+    run = steady(front_rim=8.0)
+    run.rear_load[:] = 0.0
+    side = lateral.weave(run, lateral.Alignment(front_toe_deg=5.0), Line(tension_n=1e-9), friction=0.3,
+                         com_to_front_m=0.065, com_to_rear_m=0.065, gyration_m=1e3)
+    push = 0.08 * np.gradient(np.gradient(side.y, side.t), side.t)[20]
+    across = 10.0 * math.radians(5.0) - np.gradient(side.y, side.t)[20]
+    assert push == pytest.approx(0.12 * across / math.hypot(across, 2.0), rel=0.01)
+
+
+def test_an_axle_has_two_wheels_and_meets_a_joint_once_per_spacing():
+    bearing, speed = resistance.BallBearing(per_wheel=2), 10.0
+    radius = 0.5e-3 * bearing.wheel_diameter_mm
+    lost_per_turn = 4 * bearing.idle_torque(speed / radius * resistance.RPM) * 2 * math.pi       # two wheels, two bearings each
+    assert bearing.terms(speed)[1] * 2 * math.pi * radius == pytest.approx(lost_per_turn, rel=1e-12)
+    joints = resistance.TrackJoints(spacing_m=0.5)
+    assert joints.terms(speed)[1] * 20.0 == pytest.approx(40 * joints.energy(speed), rel=1e-12)      # 40 joints in 20 m
+
+
+def test_the_numbers_quoted_in_the_report():
+    """docs/ideas/mechanics.md, recomputed. A change here means that the text must change as well."""
+    from sim4stem.mechanics import study
+    ours = study.World()
+    assert ours.everything(*study.NOMINAL) == pytest.approx(20.0, abs=1.5)
+    assert ours.everything(*study.WORST) == pytest.approx(134.5, abs=3.0)
+    for car, needed in ((paper.CAR_A, 0.401), (paper.CAR_B, 0.377)):
+        assert study.force_needed(car, study.SITE_CDA_CM2)[0] == pytest.approx(needed, abs=0.001)

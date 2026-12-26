@@ -217,3 +217,13 @@ def test_measurements_reduce_doubt_only_where_they_look():
     assert both["ms_per_percent_drag"] < after["ms_per_percent_drag"] < 1.1 * now["ms_per_percent_drag"]
     assert study.left(again, wanted=("drag",))["drag"] > 0.9 * now["drag"]  # times cannot tell drag from friction
     assert study.rank([again, friction])[0][0] == "push and coast"
+
+
+def test_the_doubts_quoted_in_the_report(slopes_a):
+    """docs/ideas/analysis.md: CFD drag of 10 % is 28 ms, and one cartridge instead of the mean is 35 ms."""
+    flat = ensemble.inputs()
+    rows = {label: size for label, size, *_ in uncertainty.propagate(slopes_a.slopes, flat).rows}
+    assert 1e3 * rows["air drag (CFD)"] == pytest.approx(28.2, abs=0.2)
+    one = uncertainty.propagate(slopes_a.slopes, flat, uncertainty.CARTRIDGE_SOURCES)
+    parts = {label: 1e3 * size for label, size, *_ in one.rows}
+    assert parts["opening of one cartridge"] == pytest.approx(31, abs=1) and 1e3 * one.total == pytest.approx(35, abs=1)

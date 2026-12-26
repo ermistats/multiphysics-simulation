@@ -33,6 +33,9 @@ GRIP = (0.36, 0.30)
 SITE_CDA_CM2, SITE_SCALE, SITE_FORCE_N = 10.6, 1.2173, 0.504    # docs/reference/SECONDARY-MODEL.md
 MEASURED_S = {"A": 1.1358, "B": 1.1090}                         # the manuscript's Table 3
 LIGHT_OIL = 117.17 / 27.84      # published spin times of one wheel, factory lubricant / light machine oil
+# (wheel grip, guide friction, resistance of an axle) for World.everything
+NOMINAL = (GRIP, 0.3, TestedWheel())
+WORST = ((0.6, 0.5), 0.5, Together((TestedWheel(LIGHT_OIL), TrackJoints(0.5), Toe(2.0))))
 CREW = (Alignment(0.25, -0.10, 0.2, 0.1, 0.3), Alignment(-0.1, 0.30, -0.3, 0.2, -0.5),
         Alignment(0.1, 0.10, 0.1, -0.3, 0.6))
 
@@ -234,9 +237,8 @@ def show_ranking():
         cells = [f"{cost:+7.1f}" for cost in (*costs, *theirs[name])]
         cells += [f"{bare.equivalent_force(cost):+7.3f}" for cost in theirs[name]]
         print(f"{name:68s} {cells[0]} {cells[1]} {cells[2]} {cells[3]}  {cells[4]} {cells[5]}", flush=True)
-    worst = Together((TestedWheel(LIGHT_OIL), TrackJoints(0.5), Toe(2.0)))
-    for name, setting in (("All at once, nominal: grip 0.3, guides 0.3, best bearings", (GRIP, 0.3, TestedWheel())),
-                          ("All at once, worst: grip 0.5, guides 0.5, light oil, joints, toe", ((0.6, 0.5), 0.5, worst))):
+    for name, setting in (("All at once, nominal: grip 0.3, guides 0.3, best bearings", NOMINAL),
+                          ("All at once, worst: grip 0.5, guides 0.5, light oil, joints, toe", WORST)):
         costs = [world.everything(*setting) for world in (ours, bare)]
         print(f"{name:68s} {costs[0]:+15.1f} {costs[1]:+15.1f}  {bare.equivalent_force(costs[1]):+15.3f}")
 
