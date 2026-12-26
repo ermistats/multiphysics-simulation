@@ -36,7 +36,11 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 The layers above the paper's model use assumed grip, balance and misalignment. They do not bring the cars closer to their measured times (car A 78 ms slow, car B 19 ms fast; the paper's model misses by 58 and 19 ms), so they are predictions to test, not a better answer yet. The air is a coarse simulation: it shows where the flow goes, but its drag number is not good enough for the race model (`docs/ideas/cfd.md`).
 
-Draw them all again with `sim4stem pictures`. What comes next, and why, is in [docs/ROADMAP.md](docs/ROADMAP.md).
+**From track tests to forces.** Film a few coasts, note the speed at the line, and `sim4stem track` works out thrust, drag and friction together, with their errors. The picture uses invented data; how to run the tests is in [docs/TRACK-TESTS.md](docs/TRACK-TESTS.md).
+
+![Races allow a band of drag and friction, coasts pick one point on it](docs/images/track-fit.png)
+
+Draw the pictures again with `sim4stem pictures`. What comes next, and why, is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What is inside
 
@@ -77,6 +81,7 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 | `sim4stem cartridge` | How much does the cartridge model matter? |
 | `sim4stem effects` | What do slip, lift-off, weave, bearings and joints cost? |
 | `sim4stem full` | What does each layer of physics do to the time? |
+| `sim4stem track my-tests.toml` | What do my own track tests say about thrust, drag and friction? |
 | `sim4stem pictures wake` | Simulate again and draw one picture, or all of them |
 
 `explain` and `compare` use the paper's model. The richer cartridge and mechanics are predictions that still need the tests described in `docs/ideas/`.

@@ -8,6 +8,7 @@
     sim4stem cartridge  the same race with every cartridge model, simplest to fullest
     sim4stem effects    what slip, lift-off, weave, bearings and joints cost
     sim4stem full       every layer of physics in one race, added one by one
+    sim4stem track      thrust, drag and friction from your own track tests
     sim4stem pictures   simulate again and draw the pictures of the README (needs a Mac's GPU for the air)
 """
 
@@ -28,6 +29,7 @@ ELSEWHERE = {"mesh": ("geometry.report", "a 3D model in, the engine's inputs and
              "cartridge": ("cartridge.closures", "the same race with every cartridge model"),
              "effects": ("mechanics.study", "what slip, lift-off, weave, bearings and joints cost"),
              "full": ("models.full", "every layer of physics in one race, added one by one"),
+             "track": ("mechanics.track", "thrust, drag and friction from your own track tests"),
              "pictures": ("figures.__main__", "simulate again and draw the pictures of the README")}
 
 

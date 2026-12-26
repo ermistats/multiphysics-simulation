@@ -33,7 +33,7 @@ Tests 1 to 3 fit in one session. Before any of them: open the paper's CFD set-up
 |---|---|---|---|
 | 1 | ~~One body in 3D~~ **Done** (`mechanics/body.py`): forward motion, sway, bounce, roll, pitch, yaw and four wheels solved together | The weave costs car A 28 ms (paper's thrust) or 13 ms (website's). The load that moves between left and right wheels makes up about 9 ms of the 28 | |
 | 2 | **Fine cells only near the car.** Nested grids, each half the cell and half the step | The only honest way to an absolute drag number: 0.5 mm cells for about 35 million cells instead of 353 million | L |
-| 3 | **From track data to forces.** One fit of thrust, drag and friction to tests 1 to 3, with its error | Turns the tests above into an answer, and into a tool for teams | M |
+| 3 | ~~From track data to forces~~ **Done** (`mechanics/track.py`, `sim4stem track`, [how to test](TRACK-TESTS.md)) | On made-up sessions it finds the drag area to about 0.5 cm² and friction to about 0.001 N, and its stated errors match its real ones | |
 | 4 | **Drag map in milliseconds** on the 3D model | Shows a team where on the car its time goes. The surface forces already come out of the wind tunnel | S |
 | 5 | **Drag with the jet on** | The gas leaves through the base while the car gains its speed. If drag changed by 20 % meanwhile, the race would change by 41 ms. Nobody's drag number includes it | M |
 | 6 | **Yaw in the air.** Side force, yaw moment and extra drag of a car that points 2-5° off | Missing from the weave | M |
