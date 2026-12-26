@@ -93,7 +93,7 @@ def pressure(folder):
     view = render.camera((-0.27, -0.33, 0.215), (0.108, 0.035, 0.022), 25)
     image = render.draw(skin(test_car()), _air(mean), mean.low, mean.cell, view, by_pressure=True, pressure_range=(-0.6, 0.6))
     save(_frame(image, "Where the air pushes and pulls", "Average pressure on the same car. Red pushes in, blue sucks out.\n"
-                "Red at the front and blue at the back are the drag. The stripes on the wheels come from the grid.", POLES, -0.6, 0.6, "pressure coefficient", (-0.6, 0, 0.6)), folder / "pressure.png")
+                "Red at the front and blue at the back are the drag.", POLES, -0.6, 0.6, "pressure coefficient", (-0.6, 0, 0.6)), folder / "pressure.png")
 
 
 def slices(folder):

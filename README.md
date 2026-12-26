@@ -6,7 +6,7 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 ## What it computes
 
-**The air.** 18 million cells of moving air around a 3D model, with rolling wheels on a moving road. The solver and the ray tracer that draws it both run on the GPU.
+**The air.** 61 million cells of moving air around a 3D model, with rolling wheels on a moving road. The solver and the ray tracer that draws it both run on the GPU.
 
 | | |
 |---|---|
