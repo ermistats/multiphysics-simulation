@@ -1,0 +1,22 @@
+PiForce Primary Simulator
+Copyright (c) 2026 Ermis Tatsis. All rights reserved.
+
+This notice covers the simulator in this repository: the simulator/ directory
+(except simulator/vendor/, whose components keep their own licences listed in
+simulator/vendor/LICENSES.txt), server/, api/simulate.py, api/account.py,
+middleware.js, assets/site-links.js, the simulator scripts in scripts/, the
+simulator tests in tests/ and the simulator documents in docs/, together with
+the results, reports and exports the simulator produces.
+
+No permission is granted to copy, modify, distribute, sublicense, publish or
+present the simulator, its source code, its calculation model or its results as
+one's own work, in whole or in part, without prior written permission from
+Ermis Tatsis. Anyone sharing results produced by the simulator must credit
+"Ermis Tatsis".
+
+The simulator is hosted for STEM Racing Greece at https://stemracing.gr/simulator
+with the author's permission.
+
+The rest of the website (STEM Racing Greece pages, articles, images and logos)
+belongs to its respective owners and is not covered by this notice. The PiForce
+logo belongs to Team PiForce.
