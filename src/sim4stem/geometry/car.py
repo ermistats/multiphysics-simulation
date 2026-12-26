@@ -23,6 +23,7 @@ import numpy as np
 from scipy.ndimage import uniform_filter
 
 from ..dynamics.trajectory import GRAVITY, Car
+from ..mechanics.body import Shape
 from ..mechanics.vehicle import Chassis
 from . import measure
 from .mesh import Health, Mesh, inside, merged, read, split
@@ -553,3 +554,15 @@ def vehicle_chassis(geometry, **changes):
              "thrust_height_mm": 1e3 * pack[2], "thrust_up_deg": -geometry.chamber.angle_deg,
              "body_gyration_mm": 1e3 * np.sqrt(tensor[1, 1] / mass)}
     return Chassis(**{**{name: float(value) for name, value in found.items()}, **changes})
+
+
+def body_shape(geometry, **changes):
+    """The rest of what mechanics/body.py needs: track widths, and the inertia in roll and yaw of the car without its cartridge."""
+    properties = geometry.mass_properties
+    if properties is None:
+        raise ValueError("The shape needs a mass or density for every body.")
+    mass, _, tensor = properties
+    middle = {axle: [abs(w.centre[1]) for w in geometry.wheels if w.axle == axle] for axle in ("front", "rear")}
+    found = {"front_track_mm": 2e3 * np.mean(middle["front"]), "rear_track_mm": 2e3 * np.mean(middle["rear"]),
+             "roll_gyration_mm": 1e3 * np.sqrt(tensor[0, 0] / mass), "yaw_gyration_mm": 1e3 * np.sqrt(tensor[2, 2] / mass)}
+    return Shape(**{**{name: float(value) for name, value in found.items()}, **changes})

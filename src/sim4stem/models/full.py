@@ -1,33 +1,34 @@
 # © 2026 Ermis Tatsis. All rights reserved.
-"""Everything at once: the boiling cartridge drives a planar car that slips, lifts, rubs and weaves.
+"""Everything at once: the boiling cartridge drives a whole car that slips, lifts, rolls, rubs and weaves.
 
     layer 1     the paper's model
     layer 2     a cartridge that boils and cools, pushed by the car's own acceleration (cartridge/transient.py)
-    layer 3     axle loads, wheel slip and rear-axle lift (mechanics/vehicle.py)
+    layer 3     a rigid body on four wheels that slip and lift, held straight (mechanics/body.py)
     layer 4     ball bearings and wheel windage from a published rig (mechanics/resistance.py)
-    layer 5     the weave against the tether line (mechanics/lateral.py), whose drag is fed back into the race
+    layer 5     the same body free to sway, yaw and roll against the tether line
 
-Nothing is fitted to a race time. The cartridge's hole, cone, opening and boiling come from one published
-stand curve; grip, guide friction, balance and misalignments are assumed. So this is a prediction to test,
-not a better answer than the paper's model.
+Layers 3 to 5 are one system of 17 equations, solved together. Nothing is fitted to a race time. The
+cartridge's hole, cone, opening and boiling come from one published stand curve; grip, guide friction,
+balance and misalignment are assumed. So this is a prediction to test, not a better answer than the
+paper's model.
 """
 
 from dataclasses import dataclass
 
 from ..cartridge.closures import STAND_FIT
 from ..cartridge.transient import TransientCartridge
-from ..mechanics.lateral import Alignment, weave
+from ..mechanics import body
+from ..mechanics.lateral import Alignment
 from ..mechanics.resistance import TestedWheel
 from ..mechanics.tether import Line
-from ..mechanics.vehicle import Chassis, race
+from ..mechanics.vehicle import Chassis
 from . import paper
 
 
 @dataclass
 class Full:
     layers: list            # [(name, finish time s)], each with everything above it
-    run: object             # the last PlanarRun
-    side: object            # its SideRun
+    run: body.BodyRun       # the race with every layer
     cartridge: object
 
     @property
@@ -35,40 +36,19 @@ class Full:
         return self.layers[-1][1]
 
 
-def arms(car, chassis):
-    """Centre of mass to the front axle, the rear axle and the rear guide (m), cartridge full."""
-    behind = chassis.balance(car.mass_g * 1e-3, car.cartridge_filled_g * 1e-3, 0.5e-3 * car.wheel_diameter_mm)[0]
-    return behind, 1e-3 * chassis.wheelbase_mm - behind, 1e-3 * chassis.rear_guide_behind_mm - behind
-
-
-def simulate(car=paper.CAR_A, chassis=Chassis(), grip=(0.36, 0.30), wheels=TestedWheel(), line=Line(),
-             alignment=Alignment(0.25, -0.10, 0.2, 0.1, 0.3), cartridge=None, air_density=1.22, settled=2e-4, **precision):
-    """Race the car with every layer. `cartridge` holds TransientCartridge settings; the default is the stand's.
-
-    The weave slows the car, and a slower car weaves differently, so the two are repeated until the finish
-    time changes by less than `settled` seconds twice in a row (once can be chance: car B's second pass).
-    """
-    precision = {"step": 2e-3, "rtol": 1e-8, "atol": 1e-10, **precision}
+def simulate(car=paper.CAR_A, chassis=Chassis(), shape=body.Shape(), grip=(0.36, 0.30), wheels=TestedWheel(), line=Line(),
+             alignment=Alignment(0.25, -0.10, 0.2, 0.1, 0.3), cartridge=None, air_density=1.22, **settings):
+    """Race the car with every layer. `cartridge` holds TransientCartridge settings; the default is the stand's."""
     gas = TransientCartridge(moving_kg=car.loaded_kg + car.rotational_kg, **(STAND_FIT if cartridge is None else cartridge))
-    layers = [("The paper's model", paper.race(car, paper.cartridge(), air_density=air_density).finish_time)]
-    layers.append(("Cartridge that boils and cools", race(car, gas, air_density=air_density, **precision).finish_time))
-    body = dict(chassis=chassis, grip=grip, line=line, air_density=air_density, **precision)
-    layers.append(("Wheels that slip and lift", race(car, gas, **body).finish_time))
-    body |= dict(front=wheels, rear=wheels)
-    run = race(car, gas, **body)
-    layers.append(("Bearings and wheel windage", run.finish_time))
-    quiet = 0
-    for _ in range(15):
-        before = run.finish_time
-        side = weave(run, alignment, line, grip[1], *arms(car, chassis))
-        run = race(car, gas, **body, side_drag=side.side_drag())
-        quiet = quiet + 1 if abs(run.finish_time - before) < settled else 0
-        if quiet == 2:
-            break
-    else:
-        raise ValueError("The race and the weave do not settle on one finish time.")
+    layers = [("The paper's model", paper.race(car, paper.cartridge(), air_density=air_density).finish_time),
+              ("Cartridge that boils and cools", paper.race(car, gas, air_density=air_density).finish_time)]
+    whole = dict(chassis=chassis, shape=shape, grip=grip, line=line, air_density=air_density, **settings)
+    layers.append(("Wheels that slip and lift", body.race(car, gas, straight=True, **whole).finish_time))
+    whole |= dict(front=wheels, rear=wheels)
+    layers.append(("Bearings and wheel windage", body.race(car, gas, straight=True, **whole).finish_time))
+    run = body.race(car, gas, alignment=alignment, **whole)
     layers.append(("Weave against the tether line", run.finish_time))
-    return Full(layers, run, side, gas)
+    return Full(layers, run, gas)
 
 
 def main(argv=None):

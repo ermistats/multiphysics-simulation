@@ -21,7 +21,7 @@ Friction is an unlikely source of 0.50 N. Every effect we modelled gives 0.02 N 
 |---|---|---|---|
 | 1 | Speed at the finish line, to ±0.1 m/s, with the time | Two light gates 1 m apart | High drag or high friction. The paper's model says 15.4 m/s |
 | 2 | Push an empty car to about 4 m/s and to 12 m/s and film the coast, five times each | Phone at 240 frames/s, a mark every metre | Drag and friction separately, good to 3-5 ms of race time |
-| 3 | Film a race from above, 2 to 5 m from the start | Phone | Whether the car weaves: the model says about 3° and 25-40 mm, worth 13-43 ms |
+| 3 | Film a race from above, 2 to 5 m from the start | Phone | Whether the car weaves: the model says about 3° and 25-40 mm, worth 14-49 ms |
 | 4 | Weigh every cartridge before and after, and note its temperature | 0.01 g balance, thermometer | Most of the scatter between runs: 28 ms for a typical difference in fill, 11 ms per °C |
 | 5 | One thrust curve of a race cartridge | Load cell at 500 Hz or more | The cartridge model: 114 ms of doubt falls to about 32 |
 
@@ -31,7 +31,7 @@ Tests 1 to 3 fit in one session. Before any of them: open the paper's CFD set-up
 
 | | Work | Why | Size |
 |---|---|---|---|
-| 1 | **One body in 3D.** Forward motion, slip, pitch, sway and yaw solved together, wheels on contact springs | The weave is still computed after the race and fed back. The reviewer's joint model agrees with it for the paper's thrust and halves it for the website's | M |
+| 1 | ~~One body in 3D~~ **Done** (`mechanics/body.py`): forward motion, sway, bounce, roll, pitch, yaw and four wheels solved together | The weave costs car A 28 ms (paper's thrust) or 13 ms (website's). The load that moves between left and right wheels makes up about 9 ms of the 28 | |
 | 2 | **Fine cells only near the car.** Nested grids, each half the cell and half the step | The only honest way to an absolute drag number: 0.5 mm cells for about 35 million cells instead of 353 million | L |
 | 3 | **From track data to forces.** One fit of thrust, drag and friction to tests 1 to 3, with its error | Turns the tests above into an answer, and into a tool for teams | M |
 | 4 | **Drag map in milliseconds** on the 3D model | Shows a team where on the car its time goes. The surface forces already come out of the wind tunnel | S |
@@ -44,7 +44,7 @@ Tests 1 to 3 fit in one session. Before any of them: open the paper's CFD set-up
 
 ## Not worth doing
 
-- **More layers of physics before the tests.** With every layer on, car A misses by 82 ms and car B by 21 ms; the paper's model misses by 58 and 19 ms. The missing piece is data, not equations.
+- **More layers of physics before the tests.** With every layer on, car A misses by 78 ms and car B by 19 ms; the paper's model misses by 58 and 19 ms. The missing piece is data, not equations.
 - **Races on the GPU.** One processor core already runs about 100 000 races a second.
 - **Rolling hysteresis, wheel windage, drag that changes with speed:** 2 ms or less each.
 - **Correcting the wind tunnel with one factor.** Its error is 3 % on a cube and 67 % on a rounded nose.

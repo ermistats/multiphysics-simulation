@@ -26,15 +26,15 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 ![Finish time of 40,000 virtual cars](docs/images/design-map.png)
 
-**The car as a real body.** The rear axle lifts, the wheels skid, and the car weaves along its tether line.
+**The car as a body in space.** Seventeen equations solved together: it moves, sways, bounces, rolls, pitches and yaws on four wheels that each have their own grip. The rear wheels lift and bounce, skid, and the car weaves along its tether line.
 
-![Axle loads, wheel slip and weave](docs/images/moving-car.png)
+![Load on each wheel, wheel slip and weave](docs/images/moving-car.png)
 
 **Everything coupled.** One race with every layer, added one at a time and compared with the measured time.
 
 ![Finish time as physics is added](docs/images/layers.png)
 
-The layers above the paper's model use assumed grip, balance and misalignment. They do not bring either car closer to its measured time (car A 82 ms slow, car B 21 ms fast; the paper's model misses by 58 and 19 ms), so they are predictions to test, not a better answer yet. The air is a coarse simulation: it shows where the flow goes, but its drag number is not good enough for the race model (`docs/ideas/cfd.md`).
+The layers above the paper's model use assumed grip, balance and misalignment. They do not bring the cars closer to their measured times (car A 78 ms slow, car B 19 ms fast; the paper's model misses by 58 and 19 ms), so they are predictions to test, not a better answer yet. The air is a coarse simulation: it shows where the flow goes, but its drag number is not good enough for the race model (`docs/ideas/cfd.md`).
 
 Draw them all again with `sim4stem pictures`. What comes next, and why, is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -48,7 +48,8 @@ Draw them all again with `sim4stem pictures`. What comes next, and why, is in [d
 | `dynamics/trajectory.py` | Coupled car, wheel and gas-mass equations, DOP853 with a finish-line event, full histories |
 | `dynamics/fastrace.py` | Fast race time: RK4 under thrust, exact closed form while coasting |
 | `cartridge/transient.py` | A cartridge that boils, cools and takes heat from its steel shell, with a real hole; the paper's and the website's cartridges are its two limits |
-| `mechanics/` | The car as a planar body: wheel slip, rear-axle lift, bearings, track joints, the tether line and the weave against it |
+| `mechanics/body.py` | The whole car in space on four sprung contacts, with the wheels' gyroscopic effect and the tether line, as one system |
+| `mechanics/` | The planar car and the weave on their own, which check it; bearings, track joints, bench tests |
 | `geometry/` | A 3D model in: volumes, balance, wheel inertia, frontal area, cartridge chamber and checks against the 2026 regulations |
 | `analysis/` | Why a time is what it is, why one car beats another, exact sensitivities, and the best changes for a given effort |
 | `cfd/` | A 3D lattice Boltzmann wind tunnel on the GPU (Metal), with moving and spinning walls |

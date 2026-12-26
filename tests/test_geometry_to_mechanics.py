@@ -48,3 +48,12 @@ def test_an_unknown_mass_is_refused():
 def test_a_density_in_the_wrong_unit_is_refused(value):
     with pytest.raises(ValueError, match="g/cm3"):
         cars.analyse(testcar.build().mesh, unit="m", density={"body": value})
+
+
+def test_a_mesh_races_as_a_body_in_space(analysed):
+    from sim4stem.mechanics import body
+    shape = cars.body_shape(analysed)
+    assert (shape.front_track_mm, shape.rear_track_mm) == pytest.approx((54.0, 51.5), abs=0.01)       # testcar.Shape: 2 x (inner face + half the width)
+    assert 10 < shape.roll_gyration_mm < 30 < shape.yaw_gyration_mm < 75
+    run = body.race(cars.engine_car(analysed, 0.985, 2.25), paper.cartridge(), cars.vehicle_chassis(analysed), shape, straight=True)
+    assert run.lifted_time == 0 and run.finish_time == pytest.approx(paper.simulate(cars.engine_car(analysed, 0.985, 2.25)).finish_time, abs=6e-3)

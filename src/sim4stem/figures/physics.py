@@ -9,10 +9,8 @@ from ..analysis import ensemble
 from ..analysis.explain import explain_run
 from ..analysis.sensitivity import sensitivities
 from ..cartridge import closures
-from ..mechanics import study
-from ..mechanics.lateral import weave
+from ..mechanics import body as whole, study
 from ..mechanics.tether import Line
-from ..mechanics.vehicle import Chassis
 from ..models import full, paper
 from .style import AQUA, BLUE, GRID, INK, ORANGE, QUIET, SURFACE, YELLOW, head, plt, save
 
@@ -122,25 +120,27 @@ def matplotlib_ramp():
 
 
 def body(folder):
-    """The rear axle at launch, wheel slip and the weave along the tether line."""
+    """The load on each wheel at launch, wheel slip and the weave along the tether line."""
     world, line = study.World(paper.CAR_A.resistance_n), Line()
-    chassis = Chassis()
-    run = world.run(chassis=chassis, grip=study.GRIP, line=line)
-    sides = [weave(run, alignment, line, study.GRIP[1], *world.arms(chassis)) for alignment in study.CREW]
+    runs = [whole.race(world.car, world.supply, line=line, alignment=alignment, air_density=world.rho) for alignment in study.CREW]
+    run = runs[0]
     figure, axes = plt.subplots(2, 2, figsize=(10, 6.8))
     figure.subplots_adjust(left=0.065, right=0.975, top=0.835, bottom=0.08, hspace=0.42, wspace=0.17)
-    head(figure, "The car as a real body", "Assumed balance and grip, thrust with a 9 N peak. These are predictions that no test has checked yet.")
+    head(figure, "The car as a body in space", "17 equations solved together: forward, sway, bounce, roll, pitch, yaw and four spinning wheels. Assumed balance and grip, not yet tested.")
     load, rims, path, guide = axes.flat
     ms = 1e3 * run.t
-    load.plot(ms, run.front_load, color=ORANGE, label="Front axle"), load.plot(ms, run.rear_load, color=BLUE, label="Rear axle")
-    load.set_title(f"Load on the wheels, N: the rear is in the air for {1e3 * run.lifted_time:.0f} ms"), load.set_ylim(0)
-    rims.plot(ms, run.v, color=INK, label="Car"), rims.plot(ms, run.front_rim, color=ORANGE, label="Front wheel rims"), rims.plot(ms, run.rear_rim, color=BLUE, label="Rear wheel rims")
-    rims.set_title("Speed, m/s: the wheels skid while they catch up"), rims.set_ylim(0)
+    for k, (name, colour) in enumerate((("Front left", ORANGE), ("Front right", YELLOW), ("Rear left", BLUE), ("Rear right", AQUA))):
+        load.plot(ms, run.loads[k], color=colour, lw=1.4, label=name)
+        rims.plot(ms, run.rims[k], color=colour, lw=1.4)
+    rims.plot(ms, run.velocity[0], color=INK, lw=1.4, label="Car")
+    load.set_title(f"Load on each wheel, N: the rear is up for {1e3 * run.lifted_time:.0f} ms"), load.set_ylim(0, 0.9)
+    load.legend(loc="upper right", ncols=2, handlelength=1.2, fontsize=8.5)
+    rims.set_title("Wheel and car speed, m/s: the rear wheels skid"), rims.set_ylim(0), rims.legend(loc="lower right", handlelength=1.2)
     for axis in (load, rims):
-        axis.set_xlabel("ms after launch"), axis.set_xlim(0, ms[-1]), axis.legend(loc="lower right", handlelength=1.4)
-    for k, (side, colour) in enumerate(zip(sides, (BLUE, ORANGE, AQUA))):
-        path.plot(side.x, 1e3 * side.y, color=colour, label=f"Crooked start {k + 1}")
-        guide.plot(side.x, side.guide_load, color=colour)
+        axis.set_xlabel("ms after launch"), axis.set_xlim(0, ms[-1])
+    for k, (one, colour) in enumerate(zip(runs, (BLUE, ORANGE, AQUA))):
+        path.plot(one.x, 1e3 * one.y, color=colour, label=f"Crooked start {k + 1}")
+        guide.plot(one.x, one.guides.sum(axis=0), color=colour)
     path.set_title("Sideways position, mm"), guide.set_title("Push of the guides on the line, N"), guide.set_ylim(0)
     path.set_ylim(-60, 85), path.legend(loc="upper left", ncols=3, handlelength=1.0, columnspacing=1.0, handletextpad=0.5, fontsize=8.5)
     for axis in (path, guide):

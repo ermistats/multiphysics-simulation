@@ -1,4 +1,4 @@
-"""The fully coupled race: it must fall back to the paper's model, and its feedback loop must settle."""
+"""The fully coupled race: it must fall back to the paper's model, and charge the car for its weave."""
 
 import pytest
 
@@ -18,7 +18,8 @@ def test_without_the_extras_it_is_the_papers_model():
     assert times == pytest.approx([paper.simulate().finish_time] * 5, abs=4e-4)
 
 
-def test_the_weave_and_the_race_agree_with_each_other():
-    """The weave uses the race's speed and the race the weave's drag: more passes must change nothing that matters."""
-    usual, strict = (full.simulate(paper.CAR_B, settled=limit).finish_time for limit in (2e-4, 2e-5))
-    assert usual == pytest.approx(strict, abs=3e-4)
+def test_the_weave_is_paid_for_by_the_race():
+    smooth, rough = (full.simulate(paper.CAR_B, line=Line(friction=mu)).layers for mu in (0.0, 0.3))
+    costs = [layers[4][1] - layers[3][1] for layers in (smooth, rough)]
+    assert abs(costs[0]) < 6e-3 < 12e-3 < costs[1] < 40e-3
+    assert smooth[3][1] < rough[3][1]       # even held straight, a car that pitches presses its guides on the line

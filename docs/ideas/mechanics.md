@@ -14,6 +14,7 @@ Question: is a point mass with one constant resistance good enough? Answer: for 
 | `resistance.py` | Plain bush, ball bearing (Palmgren), a published wheel spin-down, windage, contact hysteresis, toe scrub, joints in the track, a measured c0 + c1 v + c2 v^2 |
 | `tether.py` | Taut line on two guides with play: pull, friction, sag, weight lifted off the track |
 | `lateral.py` | Drift, yaw and weave of the guided car, with the friction shared between spin-up and steering |
+| `body.py` | The whole car in space, all motions and contacts together (see below) |
 | `bench.py` | Turns coast times into forces with their errors; what any test resolves |
 | `study.py` | The tables below: `PYTHONPATH=src .venv/bin/python -m sim4stem.mechanics.study` (about 2 min; or name `ranking`, `launch`, `force`, `bench`) |
 
@@ -78,6 +79,24 @@ A rear axle that slides or floats has no sideways grip, while the front one is o
 | Car B (measured 1.1090 s) | 0.377 N | 0.289 N | 0.189 N | 0.056 N (26.6 cm2) |
 
 At thrust scale 1.1 the 10.6 cm2 cars need only 0.12 and 0.09 N. So 0.50 N looks like missing drag, too much thrust, or both, and not like friction. Which drag is right is open: published World Finals cars have 6.3-10.7 cm2, a quarter of the paper's inputs, so the CFD inputs deserve a check as well.
+
+### One body in space
+
+`body.py` solves everything together: 17 equations for the position, the three angles, their rates, four rim speeds and the gas. Each wheel stands on a contact spring and has one friction for driving and steering. A race takes about half a second.
+
+* **It agrees with the planar model.** Held straight, car A's time differs by 0.1 ms (paper) and 0.8 ms (website, where the rear wheels land from 6 mm).
+* **It does not rest on the springs.** Contact stiffness from 2e4 to 4e5 N/m and damping from 0.1 to 0.4 move the time by less than 0.1 ms.
+* **Energy closes** to 0.2 % while the car spins and slides. In the air the wheels' spin makes the car nutate at the exact rate.
+
+| Weave, ms | Paper | Website |
+|---|---:|---:|
+| Grip 0.3, guide friction 0.3 | +28 | +13 |
+| Guide friction 0.15 / 0.5 | +14 / +49 | +6 / +23 |
+| Wheel grip 0.15 / 0.5 | +5 to +9 / +53 to +56 | +2 to +6 / +38 |
+| Without the shift of load between left and right (wheels 400 mm apart) | +19 | +10 |
+| Without the wheels' gyroscopic effect | +30 | +14 |
+
+The rear wheels bounce twice before they settle. Without a line, a car that starts 0.01 deg crooked turns right round: the guides are what keeps it going forward.
 
 ### Bench tests and the precision they need
 

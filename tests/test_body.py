@@ -1,0 +1,112 @@
+"""The whole body in space against the planar model, exact mechanics and its own energy account."""
+
+import math
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from scipy.integrate import solve_ivp
+
+from sim4stem.dynamics.trajectory import GRAVITY, Car
+from sim4stem.mechanics import body, study, vehicle
+from sim4stem.mechanics.lateral import Alignment
+from sim4stem.mechanics.tether import Line
+from sim4stem.models import paper
+
+PLAIN = Car(mass_g=50.0, drag_ref_n=0.0, incline_percent=0.0, wheel_diameter_mm=28.0, wheel_inertia_g_cm2=3.0, cartridge_filled_g=30.0)
+
+
+def push(thrust):
+    return SimpleNamespace(gas_kg=1e-12, at=lambda t, gas: (0.0, thrust))
+
+
+def made(car=PLAIN, cartridge=push(0.0), chassis=vehicle.Chassis(), shape=body.Shape(), alignment=Alignment(), line=None):
+    return body._Body(car, cartridge, chassis, shape, study.GRIP, None, None, line, alignment, body.Contact(), 1.22, True, False)
+
+
+@pytest.fixture(scope="module")
+def worlds():
+    return {"paper": study.World(), "website": study.World(paper.CAR_A.resistance_n)}
+
+
+@pytest.mark.parametrize("name, within", [("paper", 3e-4), ("website", 1.2e-3)])
+def test_a_straight_car_is_the_planar_car(worlds, name, within):
+    """Springs instead of hard contact, another integrator, other equations: the same race."""
+    w = worlds[name]
+    flat = vehicle.race(w.car, w.supply, chassis=vehicle.Chassis(), grip=study.GRIP, air_density=w.rho, **study.QUICK)
+    full = body.race(w.car, w.supply, air_density=w.rho, straight=True)
+    assert full.finish_time == pytest.approx(flat.finish_time, abs=within)
+    assert full.lifted_time == pytest.approx(flat.lifted_time, abs=0.035)
+    assert full.pitch.max() == pytest.approx(flat.pitch.max(), rel=0.12)
+
+
+def test_the_answer_does_not_rest_on_the_contact_springs(worlds):
+    w, line = worlds["paper"], Line()
+    def weave(**contact):
+        return body.race(w.car, w.supply, line=line, alignment=study.CREW[0], contact=body.Contact(**contact)).finish_time
+    usual = weave()
+    for changed in ({"stiffness_n_m": 2e4}, {"stiffness_n_m": 4e5}, {"damping_ratio": 0.1}):
+        assert weave(**changed) == pytest.approx(usual, abs=2e-4)
+
+
+def test_energy_account_closes_while_the_car_weaves(worlds):
+    w = worlds["paper"]
+    crooked = Alignment(front_toe_deg=0.5, rear_toe_deg=-0.3, thrust_offset_mm=0.5)
+    ledger = dict(body.race(w.car, w.supply, alignment=crooked, front=study.TestedWheel(), rear=study.TestedWheel(), samples=8000).ledger)
+    work = ledger.pop("thrust")
+    assert work > 10 and ledger["slip"] > 0.1        # without a line the car turns round, so the push does less work and ledger["rolling"] > 0.05
+    assert sum(ledger.values()) == pytest.approx(work, rel=2e-3)
+
+
+def test_the_track_carries_the_weight(worlds):
+    w = worlds["website"]
+    run = body.race(w.car, w.supply, air_density=w.rho, line=Line(), alignment=study.CREW[1])
+    empty = w.car.loaded_kg - w.supply.gas_kg
+    carried = np.trapezoid(run.loads.sum(axis=0), run.t) / run.finish_time
+    assert empty * GRAVITY < carried < w.car.loaded_kg * GRAVITY
+    grip = np.hypot(run.along, run.across)
+    assert (grip <= study.GRIP[0] * run.loads * (1 + 1e-9) + 1e-12).all()
+
+
+def test_a_sideways_push_loads_the_wheels_on_that_side():
+    """Held by friction, a push T to the left at height h moves T h / (half the track) from right to left."""
+    shape, thrust = body.Shape(front_track_mm=50.0, rear_track_mm=50.0), 0.15
+    run = body.race(PLAIN, push(thrust), shape=shape, alignment=Alignment(thrust_side_deg=45.0), track_m=0.02, gyro=False)
+    left, right = run.loads[[0, 2]].sum(axis=0), run.loads[[1, 3]].sum(axis=0)
+    late = run.t > 0.5 * run.finish_time
+    moved = thrust * math.sin(math.radians(45)) * 0.035 / 0.025
+    assert (left - right)[late].mean() == pytest.approx(moved, rel=0.03)
+    assert abs(run.y).max() < 1e-3
+
+
+def test_spinning_wheels_make_a_free_car_nutate_at_the_exact_rate():
+    """In the air: roll and yaw swap at H / sqrt(J_roll J_yaw), H the wheels' angular momentum."""
+    car = made()
+    start = np.zeros(17)
+    start[2], start[9], start[12:16], start[16] = 5.0, 0.01, 20.0, 1e-12
+    _, _, _, (jx, _, jz) = car.balance(1e-12)
+    spin = 4 * car.wheel_kg * car.radius * 20.0
+    rate = spin / math.sqrt(jx * jz)
+    t = np.linspace(0, 1.5 * 2 * math.pi / rate, 60)
+    run = solve_ivp(car.solve, (0, t[-1]), start, method="DOP853", t_eval=t, rtol=1e-10, atol=1e-13)
+    np.testing.assert_allclose(run.y[9], 0.01 * np.cos(rate * t), atol=3e-5)
+    np.testing.assert_allclose(run.y[11], -0.01 * math.sqrt(jx / jz) * np.sin(rate * t), atol=3e-5)
+
+
+def test_without_a_line_a_car_with_floating_rear_wheels_turns_round(worlds):
+    """The reason for the guides: the loaded front and the empty rear make it unstable."""
+    w = worlds["website"]
+    free = body.race(w.car, w.supply, air_density=w.rho, alignment=Alignment(start_heading_deg=0.01))
+    held = body.race(w.car, w.supply, air_density=w.rho, alignment=Alignment(start_heading_deg=0.01), line=Line())
+    assert np.abs(free.yaw).max() > math.radians(45) and np.abs(held.yaw).max() < math.radians(5)
+
+
+def test_air_that_turns_the_car_turns_it_further():
+    car = made(shape=body.Shape(yaw_volume_cm3=100.0, side_area_cm2=50.0))
+    state = np.zeros(17)
+    state[2], state[3], state[8], state[12:16], state[16] = 5.0, 10.0, 0.05, 10.0, 1e-12
+    d = car.solve(0.0, state)
+    _, _, _, (_, _, jz) = car.balance(1e-12)
+    q = 0.5 * 1.22 * 100
+    assert d[4] == pytest.approx(q * 50e-4 * 0.05 / PLAIN.loaded_kg, rel=1e-6)
+    assert d[11] > 0.9 * q * 100e-6 * 0.05 / jz
