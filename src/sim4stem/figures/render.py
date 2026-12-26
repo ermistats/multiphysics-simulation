@@ -94,7 +94,7 @@ def camera(eye, target, angle_deg=30.0):
 
 
 def draw(car, air, low, cell, view, size=(1600, 900), iso=0.0, opacity=0.6, haze=0.0, by_pressure=False,
-         speed_range=(0.0, 1.2), pressure_range=(-1.0, 1.0), light=(-0.45, -0.55, 0.85), step=0.5, supersample=2,
+         by_drag=False, speed_range=(0.0, 1.2), pressure_range=(-1.0, 1.0), light=(-0.45, -0.55, 0.85), step=0.5, supersample=2,
          air_map=SPEED):
     """An RGB image. `car` is (texture, Shell), `air` a texture of (Q, colour, pressure, haze) whose corner is at `low` (m)."""
     from ..cfd.lattice import _device
@@ -104,7 +104,7 @@ def draw(car, air, low, cell, view, size=(1600, 900), iso=0.0, opacity=0.6, haze
     light = np.asarray(light) / np.linalg.norm(light)
     scene = np.array([[*eye, half], [*forward, wide / high], [*right, iso], [*up, opacity], [*light, step],
                       [*low, cell], [*(np.asarray(low) + shape * cell), haze],
-                      [*skin.low, skin.cell], [*(skin.low + np.array(skin.distance.shape) * skin.cell), float(by_pressure)],
+                      [*skin.low, skin.cell], [*(skin.low + np.array(skin.distance.shape) * skin.cell), 2.0 if by_drag else float(by_pressure)],
                       [*speed_range, *pressure_range]], np.float32).tobytes() + np.array([wide, high, 0, 0], np.uint32).tobytes()
     paint = np.array([*PAINT, (*SKY, 0), (*ROAD, 0)], np.float32)
     out = _device().newBufferWithLength_options_(16 * wide * high, 0)

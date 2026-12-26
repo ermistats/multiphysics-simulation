@@ -14,6 +14,8 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 ![Cuts through the air](docs/images/air-cuts.png)
 
+![Where the drag comes from, part by part](docs/images/drag-map.png)
+
 **The cartridge.** CO2 that boils, cools and freezes while it leaves through a 1 mm hole, with heat from the steel shell.
 
 ![Thrust, pressure, temperature and gas left](docs/images/cartridge.png)

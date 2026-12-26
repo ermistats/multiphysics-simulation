@@ -48,3 +48,19 @@ def test_a_sphere_is_drawn_where_and_as_large_as_it_is():
     rows, columns = np.nonzero(seen)
     assert np.sqrt(seen.sum() / np.pi) == pytest.approx(expected, rel=0.02)
     assert rows.mean() == pytest.approx(199.5, abs=1.5) and columns.mean() == pytest.approx(199.5, abs=1.5)
+
+
+def test_pressure_drag_of_a_sloping_pressure_is_the_volume_times_the_slope():
+    """Gauss: the force of p = a x on any closed body is -a V. A constant pressure pushes nowhere."""
+    from sim4stem.figures.flow import pressure_drag
+    n = 30
+    x, y, z = np.meshgrid(*[np.arange(n) + 0.5] * 3, indexing="ij")
+    solid = (x - 15) ** 2 + (y - 14) ** 2 + 2 * (z - 15) ** 2 < 80
+    solid[4:9, 13:15, 13:15] = True
+    one = Field(np.zeros((n, n, n, 3)), 0.03 * x, solid, np.zeros(3), 1.0, 1.0)
+    cells, areas = pressure_drag(one)
+    # The pressure is read one cell before and behind the body, so each column counts one cell more.
+    columns = np.abs(np.diff(np.pad(solid, ((1, 1), (0, 0), (0, 0))).astype(int), axis=0)).sum() / 2
+    assert areas.sum() == pytest.approx(-0.03 * (solid.sum() + columns), rel=1e-9) and solid[tuple(cells.T)].all()
+    one.pressure[:] = 5.0
+    assert pressure_drag(one)[1].sum() == pytest.approx(0, abs=1e-9)

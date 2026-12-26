@@ -9,7 +9,7 @@ using namespace metal;
 struct Scene {
     float4 eye, forward, right, up, light;      // m; w: tan(half angle), aspect, iso, skin opacity, step (cells)
     float4 flow_low, flow_high;                 // m; w: cell, haze per m
-    float4 car_low, car_high;                   // m; w: cell, colour the car by pressure (0 or 1)
+    float4 car_low, car_high;                   // m; w: cell, colour the car by its paint (0), pressure (1) or drag (2)
     float4 range;                               // colour limits: air low, high, pressure low, high
     uint4 size;                                 // width, height
 };
@@ -106,7 +106,9 @@ kernel void draw(texture3d<float> air [[texture(0)]],          // Q (L/U)^2, col
         float3 base = paint[min(part, 3u)].xyz;
         if (s.car_high.w > 0) {
             float3 out = p + 1.6f * s.flow_low.w * normal;
-            base = colour(pressure_map, air.sample(smooth, place(out, s.flow_low, s.flow_high)).z, s.range.z, s.range.w);
+            float push = air.sample(smooth, place(out, s.flow_low, s.flow_high)).z;
+            if (s.car_high.w > 1.5f) push *= -normal.x;          // the share of it that points backwards: drag
+            base = colour(pressure_map, push, s.range.z, s.range.w);
         }
         float3 off = p + 6e-4f * normal;
         behind = lit(base, normal, ray, s.light.xyz, shadow(car, s, off), open_sky(car, s, off, normal), s.car_high.w > 0 ? 0.05f : paint[min(part, 3u)].w);

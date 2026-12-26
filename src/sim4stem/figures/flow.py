@@ -86,3 +86,21 @@ def average(wind, lengths=4.0, frames=60, **box):
 def travel(wind, lengths):
     """Let the air move this many car lengths; returns GPU seconds."""
     return wind.lattice.run(int(lengths * wind.length_cells / wind.lattice_speed), sample=2000)[2]
+
+
+def pressure_drag(field):
+    """Drag area (m2) of the pressure on every cell face that looks up or down the stream.
+
+    Returns (indices of the solid cells [n, 3], their drag areas [n]). Each face counts the pressure of the
+    air cell in front of it; skin friction is not in it.
+    """
+    cells, areas = [], []
+    for side in (-1, 1):            # the air is upstream of the cell, or downstream
+        beside = np.roll(field.solid, -side, axis=0)
+        face = field.solid & ~beside
+        face[0 if side < 0 else -1] = False
+        where = np.argwhere(face)
+        air = where + (side, 0, 0)
+        cells.append(where)
+        areas.append(-side * field.pressure[tuple(air.T)] * field.cell ** 2)
+    return np.concatenate(cells), np.concatenate(areas)

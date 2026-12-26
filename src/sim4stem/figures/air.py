@@ -1,7 +1,7 @@
 # © 2026 Ermis Tatsis. All rights reserved.
 """Pictures and a film of the simulated air around the generated test car (geometry/testcar.py).
 
-    python -m sim4stem.figures wake pressure slices     from one run, kept in out/
+    python -m sim4stem.figures wake pressure slices drag     from one run, kept in out/
     python -m sim4stem.figures film                     the wake in slow motion
 
 What they show is a coarse simulation: docs/ideas/cfd.md says what it can and cannot tell.
@@ -15,7 +15,7 @@ from matplotlib.colors import LinearSegmentedColormap
 
 from ..geometry import car as cars, testcar
 from . import flow, render
-from .style import QUIET, plt, save
+from .style import INK, QUIET, plt, save
 
 DENSITY = {"body": 0.19, "wheel": 1.15, "axle": 1.6, "*": 1.0}      # g/cm3, assumed; the air does not see it
 CACHE = Path("out")
@@ -122,6 +122,59 @@ def slices(folder):
     save(figure, folder / "air-cuts.png")
 
 
+def regions(field, geometry):
+    """{part of the car: its pressure drag area in m2}, in the order in which the air meets them."""
+    cells, areas = flow.pressure_drag(field)
+    x, y, z = (field.low + (cells + 0.5) * field.cell).T
+    _, wheels = geometry.flow_grid(1e-3)
+    axles = sorted({round(w["x"], 4) for w in wheels})
+    turning = {axle: np.zeros(len(x), bool) for axle in axles}
+    for w in wheels:
+        inside = ((x - w["x"]) ** 2 + (z - w["z"]) ** 2 < (w["radius"] + 1.5 * field.cell) ** 2) & (np.abs(y - w["y"]) < w["width"] / 2 + 1.5 * field.cell)
+        turning[round(w["x"], 4)] |= inside
+    low, high = geometry.mesh.bounds
+    middle = -low[1]
+    front, rear = turning[axles[0]], turning[axles[1]]
+    rest = ~front & ~rear
+    wing = rest & (x < 0.036) & (np.abs(y - middle) > 6.5e-3)
+    tail = rest & (z > 0.0495) & (x > 0.19)
+    body = rest & ~wing & ~tail
+    groups = (("Front wing and end plates", wing), ("Nose and front of the body", body & (x < 0.152)), ("Front wheels", front),
+              ("Back of the body and cartridge", body & (x >= 0.152)), ("Rear wheels", rear), ("Rear wing", tail))
+    return {name: float(areas[held].sum()) for name, held in groups}
+
+
+def drag(folder):
+    """Where on the car the drag arises, from the front and from behind, and each part's share."""
+    from ..analysis import ensemble
+    from ..analysis.sensitivity import sensitivities
+    _, mean = fields()
+    geometry = test_car()
+    car, air, parts = skin(geometry), _air(mean), regions(mean, geometry)
+    total = sum(parts.values())
+    percent = sensitivities(ensemble.inputs()).per_step()["drag_ref_n"][0]
+    views = [render.camera((-0.24, -0.30, 0.20), (0.108, 0.034, 0.018), 27), render.camera((0.47, -0.27, 0.19), (0.122, 0.034, 0.018), 27)]
+    images = [render.draw(car, air, mean.low, mean.cell, view, size=(800, 560), by_drag=True, pressure_range=(-0.6, 0.6)) for view in views]
+    figure = plt.figure(figsize=(10, 7.3))
+    figure.text(0.03, 0.970, "Where the drag comes from", fontsize=15, fontweight="bold", va="top")
+    figure.text(0.03, 0.925, "Push of the air backwards on each spot of the generated test car. Red slows it down, blue helps it along.", color=QUIET, va="top")
+    for k, (image, name) in enumerate(zip(images, ("From the front", "From behind"))):
+        axis = figure.add_axes((0.5 * k, 0.405, 0.5, 0.4795))
+        axis.imshow(np.clip(image, 0, 1), interpolation="none", aspect="auto"), axis.axis("off")
+        axis.text(48 if k == 0 else 24, 40, name, fontsize=10.5, fontweight="bold")
+    bars = figure.add_axes((0.285, 0.075, 0.44, 0.26))
+    names, shares = list(parts), 100 * np.array(list(parts.values())) / total
+    bars.barh(range(len(names)), shares, height=0.55, color="#338ced")
+    for row, share in enumerate(shares):
+        bars.annotate(f"{share:.0f} %", (max(share, 0), row), (6, 0), textcoords="offset points", va="center")
+    bars.set_yticks(range(len(names)), names), bars.invert_yaxis(), bars.tick_params(axis="y", labelcolor=INK)
+    bars.set_title("Share of the pressure drag"), bars.set_xticks([]), bars.grid(False)
+    bars.set_xlim(min(0, shares.min()), shares.max() * 1.18)
+    figure.text(0.755, 0.285, f"1 % of drag is\nworth {percent:.1f} ms", fontsize=13, fontweight="bold", va="top", linespacing=1.35)
+    figure.text(0.755, 0.185, "for car A of the paper.\nShares are indicative, the\nwheels' most of all: the\nsimulation is coarse and\nleaves out skin friction.", color=QUIET, va="top", linespacing=1.4)
+    save(figure, folder / "drag-map.png")
+
+
 def film(folder, coarsen=2, warm_up=5, lengths=2.4, frames=96, size=(1120, 630)):
     """The wake as time passes. One second of film is about 1/90 s of air."""
     geometry = test_car()
@@ -143,4 +196,4 @@ def film(folder, coarsen=2, warm_up=5, lengths=2.4, frames=96, size=(1120, 630))
     print(folder / "wake.gif", flush=True)
 
 
-PICTURES = {"wake": wake, "pressure": pressure, "slices": slices, "film": film}
+PICTURES = {"wake": wake, "pressure": pressure, "slices": slices, "drag": drag, "film": film}
