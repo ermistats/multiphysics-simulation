@@ -1,6 +1,6 @@
-# Sim4Stem Engine
+# Multiphysics Simulation
 
-Physics engine for CO2-powered STEM Racing cars. It is the research side of the simulator: no website, no accounts, only the calculation and the evidence for it.
+Coupled simulation of small vehicles driven by a high-pressure two-phase gas discharge: real-fluid thermodynamics, choked flow and vehicle dynamics, solved together and checked against exact solutions and published data. CO2-powered model race cars are the first application and the source of its race data.
 
 ## What is inside
 
