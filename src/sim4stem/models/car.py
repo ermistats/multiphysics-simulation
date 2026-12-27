@@ -8,7 +8,8 @@ wheels, wheelbase, thrust line, tracks, line guides. The rest is not in a drawin
     densities   body block 0.16, wheels 1.0 g/cm3 (printed nylon), everything else as one density that makes up
                 the 48.0 g (0.53). ASSUMED; they set the balance and the wheels' inertia, 2.75 g cm2, which is
                 inside the 2.6 to 2.9 of the paper's seven cars
-    drag        COMPUTED, 22.3 cm2: a first run with 1 mm cells, which is likelier too high than too low
+    drag        COMPUTED, 16.65 cm2: the fine wind tunnel with 0.5 mm cells in quiet air. EARLY: the same solver reads a
+                car-like body with a known drag 26 % too high at that cell size, so this is likelier too high than too low
     friction    2.25 %, BORROWED from a tilt test of another car of the class
 
 So a time computed with it is a forecast with stated assumptions. Weigh the car and one wheel of each kind,
@@ -20,7 +21,7 @@ from ..mechanics.body import Shape
 from ..mechanics.tether import Line
 from ..mechanics.vehicle import Chassis
 
-DRAG_AREA_CM2 = 22.3
+DRAG_AREA_CM2 = 16.65
 
 CAR = Car(mass_g=48.0, drag_ref_n=round(0.5 * 1.22 * 20.0 ** 2 * DRAG_AREA_CM2 * 1e-4, 3), incline_percent=2.25,
           wheel_diameter_mm=28.50, wheel_inertia_g_cm2=2.753, name="the car")

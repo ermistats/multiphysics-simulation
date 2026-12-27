@@ -22,7 +22,7 @@ The last picture shows the direction of the air on the surface. The brightness o
 
 ![Thrust, pressure, temperature and gas left](docs/images/cartridge.png)
 
-**The race, and why it takes as long as it does.** 20 m in 1.064 s with the paper's model. The shape is from the CAD file and the drag, 22.3 cm², from a first wind tunnel run; the weight, 48.0 g, and the friction are assumed until they are measured (`models/car.py`).
+**The race, and why it takes as long as it does.** 20 m in 1.032 s with the paper's model. The shape is from the CAD file and the drag, 16.65 cm², from an early run of the fine wind tunnel with 0.5 mm cells, which is still being checked; the weight, 48.0 g, and the friction are assumed until they are measured (`models/car.py`).
 
 | | |
 |---|---|

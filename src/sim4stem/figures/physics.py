@@ -14,7 +14,7 @@ from ..mechanics import body as whole, study
 from ..models import car as real, full, paper
 from .style import AQUA, BLUE, GRID, INK, ORANGE, QUIET, SURFACE, YELLOW, head, plt, save
 
-ASSUMED = f"Our car from its CAD file: drag {real.DRAG_AREA_CM2:g} cm² from a first wind tunnel run. Its weight, {real.CAR.mass_g:.0f} g, and friction are assumed."
+ASSUMED = f"Our car from its CAD file: drag {real.DRAG_AREA_CM2:g} cm² from an early wind tunnel run. Its weight, {real.CAR.mass_g:.0f} g, and friction are assumed."
 
 
 def cartridge(folder):
@@ -108,7 +108,7 @@ def design_map(folder, side=200):
     axis.clabel(lines, fmt="%.2f s", fontsize=8.5, colors=INK)
     car = real.CAR
     axis.plot(car.mass_g, car.drag_ref_n, "o", ms=11, color=ORANGE, mec=SURFACE, mew=1.6, clip_on=False, zorder=5)
-    axis.annotate("Our car, 1 mm cells", (car.mass_g, car.drag_ref_n), (11, 0), textcoords="offset points", ha="left", va="center", color="#ffffff", fontweight="bold")
+    axis.annotate("Our car", (car.mass_g, car.drag_ref_n), (11, 0), textcoords="offset points", ha="left", va="center", color="#ffffff", fontweight="bold")
     axis.grid(False), axis.set_xlabel("car mass without cartridge, g"), axis.set_title("Air drag at 20 m/s, N")
     bar = figure.colorbar(picture, ax=axis, pad=0.015, fraction=0.035, ticks=np.arange(0.9, 1.5, 0.1), format="%.1f")
     bar.outline.set_visible(False), bar.ax.set_title("finish, s", fontsize=9, color=QUIET, fontweight="normal", loc="left")
