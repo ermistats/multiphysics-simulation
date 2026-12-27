@@ -23,6 +23,12 @@
 
 Speed (computed, Apple M4 Pro, one full box of 7 million cells, GPU to itself): 1075 million cell updates per second in 32-bit and 1890-1920 in 16-bit; the old solver's full box 1060 and 2020-2050. In real runs it was 600-700, because seams and wall cells take 40 % of the time. The car's second flight, with repaired seams, made 330.
 
+**Where the time goes on the car** (1 mm, 1.4 million finest cells, 9 % of them at walls; each kernel clocked by itself): plain cells 34 %, cells at walls 25 %, filling the seams 23 %, counting and repaying what crosses them 16 %, the coarsest grid 2 %. A cell at a wall takes 12 ns against 1.5 ns for a plain one, and 7.5 of them go into fetching and storing its 27 numbers from scattered places.
+
+- What was won on 27 December without changing a bit of any result: 1.08 times (median of 7 turns, 0.99 to 1.22, with another flight on the same GPU). Walls that stand still skip the terms for moving ones, a thin wall is known from the link and not looked up, and seams away from walls are filled by a kernel without wall code.
+- Tried and not kept: stepping groups of 128 to 512 blocks together with their wall cells (no gain, or slower), and one kernel for both kinds of cells in blocks with walls (0.74 times the speed).
+- 16-bit storage makes a full box 1.8 times faster, but the car only 1.0 times (median of 6 turns, 0.83 to 1.19). So on the car it costs precision and the balance for nothing.
+
 ## Checks
 
 ### Exact flows (computed against exact)
@@ -148,9 +154,30 @@ The wake at Re 1000 needs about 60 diameters of air to settle: averages that beg
 
 ### The Ahmed car, 261 mm
 
-Published: drag coefficient 0.412 ± 0.002, -Cp on the base 0.189, reversed flow 1.36 ± 0.01 heights long.
+The body most like our car that has published measurements: a box with a rounded front on four legs, as long as our car, in a wind of 13.6 m/s (our flights: 20 m/s).
 
-**Not settled.** Every run at 1 and 0.5 mm that was made before the seams were repaired is withdrawn (see Retracted). With repaired seams there are only coarse grids: 0.669 ± 0.003 at 3 mm and 0.602 ± 0.004 at 1.5 mm. They fall as the cells get finer and are far above the measured value.
+| | Drag coefficient | Reversed flow, heights |
+|---|---:|---:|
+| First laboratory (published, arXiv:2504.01231) | 0.412 ± 0.002 | 1.36 |
+| Second laboratory, the same body ([published 2024](https://www.cambridge.org/core/product/9A856F803DF6B903CDC98B3485C62B0B/core-reader)) | 0.375 | 1.49 |
+| 3 mm cells (computed, repaired seams) | 0.669 ± 0.003 | |
+| 1.5 mm | 0.602 ± 0.004 | |
+| 1 mm (16-bit, 9 lengths averaged) | 0.520 ± 0.002 | 1.36 |
+| **0.5 mm** (16-bit, 8 lengths, 12.3 million cells) | **0.490 ± 0.004** | 1.40 |
+
+**The solver reads 19 % above one laboratory and 31 % above the other,** at the cells and the length of our car. The two laboratories differ from each other by 10 %.
+
+- **What falls with the cells is the front.** From 1 to 0.5 mm the pressure on the rounded nose goes from 0.174 to 0.133. Legs (0.092 and 0.091) stay, the base rises a little (0.213 to 0.221), friction rises from 0.034 to 0.047. The layer that lets go behind the rounding comes back to the roof at 57 mm instead of 75.
+- **It does not look finished, and finer cells alone may not be enough.** If each halving of the cell halves the last step, the drag ends near 0.46, if it quarters it, near 0.48 (a guess at a trend from two flights, not a result).
+- **How the excess is split between nose and base is not known.** It depends on where the pressure is counted from: the base reads 0.174 from the pressure beside the body, 0.221 from the resting air and 0.271 from the inlet, against 0.185 and 0.189 published, and neither paper says where its zero is. The total does not depend on it, nor do changes between flights.
+- **What is not known about the measurements:** the radius of the nose (ours is that of the classical body, 25 mm), where the legs stand, whether their drag was taken off (the balance holds the body through them, so probably not), and how quiet the air was (under 1 % and under 0.5 % of turbulence; ours has none).
+- These two flights are in 16-bit storage, so they have no balance of momentum.
+
+**What it means for the 16.5 cm² of our car.**
+
+- It may be concluded that this solver, at these cells, can read a body of this kind a fifth to a third too high, and that the reason is probably air that lets go behind a rounded front and comes back too late. Our car has such places. Its drag also still falls with the cells. So 16.5 is more likely too high than too low (a judgement).
+- It may **not** be concluded that 16.5 is 19 to 31 % too high, and it must not be divided by 1.19 or 1.31. More than half of the car's drag is on its wheels, their discs and the patches under them (9.9 of 16.5 cm²), and nothing here tests a wheel. On the flat-faced cylinder, whose edges are sharp, the same solver reads 0 and 5 % high.
+- A comparison of two shapes is safer than the drag itself, but not where the change is on a rounded front.
 
 ### A round nose, and how quiet the air is
 
