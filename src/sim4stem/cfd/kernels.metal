@@ -189,7 +189,7 @@ inline void collide(thread float* f, constant Params& p, float tau0) {
     float b = keep * (xx - zz) - 3 * rho * (1 - 0.5f * o) * (ex - ez);
     float t = excess - 1.5f * rho * (ex + ey + ez);
     f[0] = excess;
-    f[9] = 0.5f * force.x; f[3] = 0.5f * force.y; f[1] = 0.5f * force.z;
+    f[9] += force.x; f[3] += force.y; f[1] += force.z;      // from -F/2 to F/2. Added, not set: setting them turns rounding into a push along the flow
     f[18] = (a + b + t) / 3;
     f[6] = f[18] - a;
     f[2] = f[18] - b;
