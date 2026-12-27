@@ -1,6 +1,6 @@
 # Analysis: why a result is what it is, how sure it is, and what to change
 
-27 December 2026. The car is ours, from its CAD file (`models/car.py`): 51.0 g without a cartridge and 1.5 g for each wheel (weighed by its owner), 16.54 cm² of drag (computed by our wind tunnel, [cfd-sparse.md](cfd-sparse.md)), friction borrowed from another car. All times are from the paper's model, 1.040 s for our car. A number without a mark is computed. Published and assumed numbers say so.
+27 December 2026. The car is ours, from its CAD file (`models/car.py`): 51 g without a cartridge, to the nearest gram, and 1.5 g for a wheel (weighed by its owner), 16.54 cm² of drag (computed by our wind tunnel, [cfd-sparse.md](cfd-sparse.md)), friction borrowed from another car. All times are from the paper's model, 1.040 s for our car. A number without a mark is computed. Published and assumed numbers say so.
 
 ## What was built
 
@@ -21,9 +21,11 @@ The user still gets one time. Doubt appears only in the technical output.
 
 ## Our car
 
-**The car is 3.0 g too heavy, and that costs 28 ms.** It weighs 51.0 g and the rules ask for 48.0 at least (T3.6, published). At 48.0 g it would need 1.012 s instead of 1.040. That is worth as much as 31 % less drag, and no other change on this page comes near. Below 48.0 g nothing is gained, because the car must then carry ballast.
+**Expect a slower car on the track.** Real cars of this class are slower than our model says. At the 21 °C of the World Finals it gives our car 1.011 s, and the car that won the fastest-car award there needed 1.073 s in a normal run (median of 8, published by an unofficial site). The push of the cartridge is the first suspect. Every number below shares that doubt, but differences suffer less than finish times: the 3 g are worth 28 to 29 ms with either cartridge. More in [evidence.md](evidence.md).
 
-**The light wheels are worth 20 ms in the paper's model, and perhaps only 3 on the track.** At 1.5 g each they have an inertia of 1.66 g cm², against the 2.75 of the 2.5 g wheels that we had assumed before, in a car of the same weight. But in our model of the whole car (assumed grip, not validated) light wheels make the car weave more, and that eats most of the gain: see [mechanics.md](mechanics.md). The 3 g too much cost 31 ms there, so that advice stands. This takes the 1.5 g as a whole wheel with its disc. If it was a bare front wheel, the car needs 32 ms longer in the paper's model.
+**The car is 3.0 g too heavy, and that costs 28 ms.** It weighs 51 g to the nearest gram, so between 2.5 and 3.5 g too much or 23 to 32 ms; the rules ask for 48.0 at least (T3.6, published). At 48.0 g it would need 1.012 s instead of 1.040. That is worth as much as 31 % less drag, and no other change on this page comes near. Below 48.0 g nothing is gained, because the car must then carry ballast.
+
+**The light wheels are worth 20 ms in the paper's model, and perhaps only 3 on the track.** At 1.5 g each they have an inertia of 1.66 g cm², against the 2.75 of the 2.5 g wheels that we had assumed before, in a car of the same weight. But in our model of the whole car (assumed grip, not validated) light wheels make the car weave more, and that eats most of the gain: see [mechanics.md](mechanics.md). The 3 g too much cost 31 ms there, so that advice stands. It is not known which parts the 1.5 g includes. If they are a wheel with its bearing, which is the most likely, the time moves by +2 to +6 ms; if they are a wheel with its still disc, by -12; if they are a bare wheel, by +15.
 
 ### Where its time goes
 
@@ -69,14 +71,14 @@ One standard deviation of each doubt, in ms:
 | Drag: 10 % (assumed; it still changes with the size of the wind tunnel's cells) | 9 |
 | Mean opening: 0.014 mm (published) | 6 |
 | Mean gas: 0.12 g (published) | 7 |
-| Weight, read to about 0.3 g (assumed) | 3 |
+| Weight, given to the nearest gram: 0.5 g | 5 |
 | Wheel inertia: 5 % (assumed) | 1 |
 | Volume, air density, tilt test, wheel diameter (assumed) | under 2 each |
 | **All together** | **17** |
 
-Not in the table, because it goes one way only: the 32 ms if the 1.5 g was a bare wheel. And all of this holds only if the paper's model is right. Its cartridge alone may move the time by more ([cartridge.md](cartridge.md)).
+Not in the table: which parts the 1.5 g of a wheel includes, -12 to +15 ms. **And all of this holds only if the paper's model is right. The real races say that it is not:** the gap to them is more than three times this doubt. Its cartridge alone may move the time by more ([cartridge.md](cartridge.md)).
 
-**The only check against measured times** is the paper's seven cars. Its model misses them by 34 ms on average (published). A perfect model would still miss by 13 ms, because the measured times scatter, and by 16 ms with the published doubts of the cartridge. All 34 ms would need an error of about 13 % in the drag of each car, one standard deviation. That is possible, and nobody has checked it. Nor is the miss strong evidence for the model: giving every car the mean of the seven times misses by 38 ms.
+**The paper's own check against measured times** is its seven cars. Its model misses them by 34 ms on average (published). A perfect model would still miss by 13 ms, because the measured times scatter, and by 16 ms with the published doubts of the cartridge. All 34 ms would need an error of about 13 % in the drag of each car, one standard deviation. That is possible, and nobody has checked it. Nor is the miss strong evidence for the model: giving every car the mean of the seven times misses by 38 ms.
 
 ### 2. Is it drag or friction?
 

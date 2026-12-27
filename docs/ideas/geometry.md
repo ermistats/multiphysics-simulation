@@ -1,6 +1,6 @@
 # Geometry: from a car's 3D file to the engine
 
-27 December 2026. A number without a mark is computed from the mesh. Published and assumed numbers say so. Only two weights come from the real car: 51.0 g without a cartridge and 1.5 g for each wheel, both weighed by its owner.
+27 December 2026. A number without a mark is computed from the mesh. Published and assumed numbers say so. Only two weights come from the real car: 51 g without a cartridge, to the nearest gram, and 1.5 g for a wheel, both weighed by its owner.
 
 ## What was built
 
@@ -49,6 +49,8 @@ A complete car for the World Finals class, from its CAD file: 17 parts, 5.3 mill
 - The wall round the chamber reads 2.995 mm where 3.0 is asked (T5.5). That is the accuracy of the triangles.
 - **The front wing reaches 41.4 mm ahead of plane A where 40 is allowed (T8.2),** in the middle of the car, 11 mm above the track. Look at this one before the car is made.
 
+**One open question:** in the file the outer discs of the wheels sit on the axles and stand still. Our check counts them as parts of the wheels. If they are fixed parts, they reach 1.5 mm further out than the wheels, and two more limits (T7.10, front and rear) would not be met unless T7.12, on wheel supports, allows it. Read both articles with this in mind.
+
 The mass cannot be told from the file. On the scales the car has 51.0 g, and the rules ask for 48.0 at least (T3.6).
 
 ## What follows from the shape
@@ -59,7 +61,7 @@ The file has no densities. `weigh` in `models/car.py` gives them: each wheel get
 |---|---:|
 | Body block | 131 cm³, 21.0 g |
 | Centre of mass without a cartridge | 82 mm behind the front axle, 21.1 mm high |
-| One front wheel, one rear wheel | 1.50 and 1.50 g, 1.69 and 1.63 g cm² |
+| One front wheel, one rear wheel, as if the disc turned with it | 1.50 and 1.50 g, 1.69 and 1.63 g cm² |
 | Load at rest with a full cartridge, front and rear | 0.13 and 0.66 N |
 | Inertia in roll, pitch, yaw | 259, 2463, 2612 g cm² |
 

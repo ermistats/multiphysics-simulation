@@ -1,10 +1,10 @@
 # Mechanics: the car as a real body
 
-27 December 2026. The car is ours, from its CAD file (`models/car.py`). Its owner weighed it: 51.0 g without a cartridge, and 1.5 g for each wheel. The balance is assumed: the body block at 0.16 g/cm³, and everything else but the wheels at the one density that makes up the 51.0 g (0.74). The friction is borrowed from another car, and the drag area (16.54 cm²) is computed by our wind tunnel, the best number so far and not a converged one ([cfd-sparse.md](cfd-sparse.md)). A number without a mark is computed with that car. Published and assumed numbers say so.
+27 December 2026. The car is ours, from its CAD file (`models/car.py`). Its owner weighed it: 51 g without a cartridge, to the nearest gram, and 1.5 g for a wheel. The balance is assumed: the body block at 0.16 g/cm³, and everything else but the wheels at the one density that makes up the 51.0 g (0.74). The friction is borrowed from another car, and the drag area (16.54 cm²) is computed by our wind tunnel, the best number so far and not a settled one ([cfd-sparse.md](cfd-sparse.md)). Real cars of this class are slower than any version of our model says ([evidence.md](evidence.md)), so read these numbers as differences and not as finish times. A number without a mark is computed with that car. Published and assumed numbers say so.
 
 **Question:** is a point mass with one constant resistance good enough? **For this car, not quite.** With good bearings and the assumed grip, what the point mass leaves out costs +17 ms with the paper's thrust and +13 ms with the website's. Most of it is the weave: the car swings from side to side and rubs on its line. With everything at its worst at once it is +76 and +73 ms.
 
-**The light wheels cause it.** With the 2.5 g wheels that we had assumed before, the front wheels skidded at the start and hardly steered. Wheels of 1.5 g roll from the start and steer with all their grip, while the rear axle is close to its limit. Grip, guide friction and how crooked the car is are assumed, and no measurement confirms the weave.
+**The light wheels cause it.** With the 2.5 g wheels that we had assumed before, the front wheels skidded at the start and hardly steered. Wheels of 1.5 g roll from the start and steer with all their grip, while the rear axle is close to its limit. Grip, guide friction and how crooked the car is are assumed, and no measurement confirms the weave. It also holds only while the front wheels stay on the track: with the lift that our wind tunnel finds, the weave costs half as much (see *The front axle is light*).
 
 ## What was built
 
@@ -75,7 +75,16 @@ In the paper's model the light wheels save 20 ms. In the whole race the weave ea
 
 ### What does 1.5 g for a wheel mean?
 
-Here it is a whole wheel with its disc, front and rear alike. **If it was a bare front wheel, and the discs come on top, the inertia is 3.4 instead of 1.66 g cm² and the car needs 32 ms longer** in the paper's model (1.071 s), and 9 ms longer in the whole race, where it would weave less. The densities do not decide it. A whole wheel of 1.5 g has 0.56 g/cm³ in front and 0.66 behind, half of what solid plastic has (about 1.0 to 1.25, from memory), so it would have to be printed hollow. A bare front wheel of 1.5 g has 1.24, like solid plastic, but then a bare rear wheel would weigh 1.0 g and not 1.5. **Weigh one front and one rear wheel, each with its disc.**
+It is not known which parts the 1.5 g includes. In the CAD file the outer disc sits on the axle and stands still, half a millimetre from the wheel, so it does not spin whatever it weighs. That leaves three readings. The car keeps its 51 g in all of them.
+
+| The 1.5 g are | Inertia of one wheel, g cm² | Paper's model, ms | Whole race, ms |
+|---|---:|---:|---:|
+| **Used here:** wheel and disc turning together | 1.66 | 0 | 0 |
+| The wheel and its still disc | 0.97 | -12 | -15 to -8 |
+| **The wheel with its bearing, most likely** (bearing 0.45 or 0.30 g, assumed) | 1.75 to 1.99 | +2 to +6 | +1 to +4 |
+| The bare wheel | 2.47 | +15 | 0 to +3 |
+
+The bearing is the likely case because the disc has to come off before the wheel does. Its inertia is close to the one we use, so the headline time hardly depends on this. The weights do not decide it: a disc printed as a thin shell could be light enough for the first reading. **Weigh one front wheel, one rear wheel and one disc, each alone, and say whether the bearing is in.** And spin a wheel by hand: if the disc turns with it, the drawing is not the car.
 
 ### The weave
 
@@ -84,14 +93,15 @@ A rear axle that slides has little sideways grip. The car wants to turn round, t
 | Weave, ms (`body.py`, mean of three crooked cars, assumed) | Paper | Website |
 |---|---:|---:|
 | Grip 0.3, guide friction 0.3 | +17 | +16 |
-| Guide friction 0.15 / 0.5 | +9 / +30 | +8 / +27 |
+| Guide friction 0.15 / 0.5 | +9 / +30 | +8 / +28 |
 | Wheel grip 0.15 / 0.5 | +3 / +23 | +5 / +31 |
 
-- The car swings by about 3.0 degrees and up to 38 mm to the side, and presses on the guides with 0.19 N on average.
+- The car swings by about 3.0 degrees and up to 38 mm to the side, and presses on the guides with 0.20 N on average.
 - **Why it is so much.** The front wheels roll and have most of the grip; the thrust presses the front down and unloads the rear. So the front steers and the rear follows badly. If no wheel ever slid or lost load, the weave would cost 3 ms.
-- It grows with the friction of the guides, almost in proportion. **Guides that slide well are the cheapest cure:** from 0.3 to 0.15 saves 8 ms. A thrust line at 30 instead of 34 mm saves 5 ms (`lateral.py`).
+- It grows with the friction of the guides, almost in proportion. **Guides that slide well are the cheapest cure:** from 0.3 to 0.15 saves 9 ms. A thrust line at 30 instead of 34 mm saves 5 ms (`lateral.py`).
 - `lateral.py`, which works the weave out after the race, gives 12 ms where `body.py` gives 17. The tables of effects use the first, so they may be low.
 - Skid and weave together at grip 0.2 / 0.3 / 0.4: +3 / +12 / +15 ms (website: 0 / +9 / +16). Dust on wheels or track could therefore make a part of the 20 to 50 ms between runs (published). This is a guess to test.
+- **These numbers hold while the front wheels stay down.** With the lift that the wind tunnel finds they are in the air for half of the race, and the weave then costs +8 to +10 ms instead of +17 to +18.
 - **Not validated.** A published portfolio reports a race model of its own where guide friction from 0.15 to 0.5 costs 36 ms. Here it costs 21 ms. Both are models.
 - The air on a car that points off its path is not in these numbers. `body.py` has a place for it. The earlier numbers came from a car that is no longer used. New ones for our car are in [air-forces.md](air-forces.md).
 
@@ -99,13 +109,19 @@ A rear axle that slides has little sideways grip. The car wants to turn round, t
 
 At rest with a full cartridge the front wheels carry 0.13 N and the rear ones 0.66 N; when the gas has left, 0.15 and 0.56 N (from the CAD file and the weights, with the assumed balance).
 
-In the wind tunnel the air lifts the front of the car. At speed it takes 10 cm² times the dynamic pressure off the front axle ([cfd-sparse.md](cfd-sparse.md)): 7 cm² of lift, and 3 because the drag acts above the road (assumed 25 mm) and tips the car back. Without thrust, that is more than the front wheels carry above about 16 m/s, and the car goes faster than that.
+In the wind tunnel the air lifts the front of the car. For a car held at a steady speed it takes 10 cm² times the dynamic pressure off the front axle ([cfd-sparse.md](cfd-sparse.md)): 7 cm² of lift, and 3 because the drag acts above the road (assumed 25 mm) and tips the car back. A racing car without thrust slows down, and that presses the nose down about as much as the drag tips it up. What is left is the 7 cm² of lift. **That is more than the front wheels carry above 19.0 m/s,** and the car goes faster than that.
 
-**So in the model the front wheels leave the track,** at 24 m/s, 0.35 s after the start, when the thrust fades. They stay up to the finish, with the nose at most 1.9 degrees high, held by the guides. (The cartridge here is the one fitted to the stand; with the paper's it is 0.48 s.) From about 70 % of that lift on they come up for a good part of the race (70 % with the paper's cartridge); below that they only hop or stay down. The model's car then gets 3 to 5 ms faster, but do not count on that: the drag was computed for a level car.
+**So in the model the front wheels leave the track,** at 24 m/s, 0.35 s after the start, when the thrust fades. They stay up to the finish, with the nose at most 1.9 degrees high and 4 to 5 mm of air under them, held by the guides. (The cartridge here is the one fitted to the stand; with the paper's it is 0.48 s.) From about 70 % of that lift on they come up for a good part of the race; with 65 % they only hop.
 
-How sure is the lift? The forces on the surface add up to 0.2 %, but **no measurement confirms it.** An independent review puts the 10 cm² at ±2, mostly because of how the thin wedges under the wheels are closed. The balance is assumed, and it decides as much as the lift does.
+**It is not a gain.** A straight car loses 3 to 4 ms, because the raised nose rubs on the line. Our three crooked cars gain 3 to 6 ms, because they weave and scrub less. And the drag was computed for a level car.
 
-*Check:* a phone on the floor beside the track ([TRACK-TESTS.md](../TRACK-TESTS.md), test 4). *Before that:* put each axle on scales.
+**How sure is the lift?** The forces on the surface add up to 0.2 %, but **no measurement confirms it,** and nothing published supports so strong a lift ([evidence.md](evidence.md)). An independent review puts the 10 cm² at ±2, mostly because of how the thin wedges under the wheels are closed. The balance is assumed. It matters about half as much as the doubt about the lift: likely splits of the weight move the speed at which the wheels come up by about 2 m/s each way (computed by a reviewer).
+
+**What would cure it.** First film it: a phone on the floor beside the track ([TRACK-TESTS.md](../TRACK-TESTS.md), test 4), and put each axle on scales. If the wheels do come up:
+
+- The front must lose about 3 cm² of lift: 2.7 by a balance of moments for a straight car, 3.1 to 3.3 for our crooked ones without a single hop, and 4.7 if the lift is 20 % stronger than computed.
+- The front wing can give it. In our wind tunnel it lifts by 1.8 cm² today, and it sits ahead of the axle, so a wing that pushes down slightly would do. The nose 2.5 mm lower gives about a third ([shape-search.md](shape-search.md)). Nobody has computed what such a wing does to the drag of the wheels behind it.
+- Moving weight or the thrust line cannot do it: it would take about 7 g ahead of the axle, and that costs more than 60 ms.
 
 ### Can friction be 0.50 N, as the website says?
 
@@ -149,7 +165,7 @@ A change of 0.04 in guide friction is worth 1.5 ms on our car, and 0.02 in wheel
 |---|---|---|
 | Two filmed coasts on the line with an empty cartridge, from 12 and 4 m/s, 240 frames/s, a mark every metre for 12 m | Friction and drag area | One pair: ±6 ms of race time (paper) or ±11 (website). Five pairs: ±3 / ±5 ms, drag area ±0.8 / ±0.9 cm². The fast coast alone is useless: ±74 ms |
 | Speed at the finish, two gates 1 m apart, ±0.1 m/s | **Separates high drag from high friction** | 21.8 m/s at the line with our drag, 15.5 with 40 cm². With the time (±5 ms) and a known drag area: thrust ±1 %, force ±0.02 N |
-| Video from above, as much of the track as fits | Weave | Predicted for the three crooked cars: 2.8 to 3.2 degrees, and 25 to 49 mm to the side in the first 10 m, up to 27 mm later. How much and where depends on how crooked the car is, which is assumed |
+| Video from above, as much of the track as fits | Weave | Predicted for the three crooked cars: 2.8 to 3.2 degrees, and 25 to 50 mm to the side in the first 10 m, up to 27 mm later. How much and where depends on how crooked the car is, which is assumed |
 | Marked rear wheel, first metre, 240 frames/s, from the side | Slip, thrust | Predicted 100 % (paper) or 31 % (website) of a rolling wheel |
 | Tilt a piece of track with the wheels taped | Wheel grip | 0.5 degrees is 0.01 in grip, 0.8 ms |
 | Wheel spin-down | Bearing and windage | ±20 % of the time to stop is enough: 1 to 5 ms |
@@ -164,7 +180,7 @@ A change of 0.04 in guide friction is worth 1.5 ms on our car, and 0.02 in wheel
 
 ## Ideas, ranked
 
-1. **Put each axle on the scales, and one front and one rear wheel with their discs.** The axles give the balance, which decides skid, weave and whether the front lifts. The wheels settle the 32 ms of their own section above. *Effort* S.
+1. **Put each axle on the scales, and one front and one rear wheel with their discs.** The axles give the balance, which decides skid, weave and whether the front lifts. The wheels settle the three readings above. *Effort* S.
 2. **One fit for thrust and resistance.** Coasts, finish speed and filmed races together (`sim4stem track` does the coasts and the speed). *Why:* a filmed race alone leaves ±0.14 N; with coasts it is a few thousandths. *Risk:* cartridges scatter, so each race needs its own thrust. *Effort* M.
 3. **Light against heavy wheels on the track.** The paper's model says 20 ms, the whole car about 3. *Check:* the same car, at the same weight, with two wheel sets, 10 runs each, filmed from above. *Effort* S.
 4. **Grip as the cause of scatter.** Grip 0.2 to 0.4 moves the time by 13 ms. *Check:* two sets of runs, with wiped and unwiped wheels. *Effort* S.
