@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- © 2026 Ermis Tatsis. All rights reserved. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<!-- Everything comes from this folder. The browser itself refuses to send or fetch anything elsewhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Wind tunnel</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+    <div>
+        <h1>Wind tunnel</h1>
+        <p>Air flows past a small model race car at 20 m/s. This computer calculates it live, inside this page.</p>
+    </div>
+    <div class="buttons">
+        <button id="run" class="main" disabled>Pause</button>
+        <button id="restart" disabled>Restart</button>
+    </div>
+</header>
+<main>
+    <section class="stage" aria-label="Picture of the air">
+        <div class="picture">
+            <canvas id="canvas" tabindex="0" role="img" aria-label="The car in the wind. Drag or use the arrow keys to look around it."></canvas>
+            <p id="message" role="status">If this line stays, the page was opened as a file. It needs a web server: see the README.</p>
+            <p class="hint">Drag to look around. Scroll or pinch to come closer.</p>
+            <button id="home">Reset view</button>
+            <p id="drop" hidden>Drop the STL file here</p>
+        </div>
+        <dl class="readout">
+            <div><dt>Cells of air</dt><dd id="cells">-</dd><dd class="small" id="cell-size"></dd></div>
+            <div><dt>Steps per second</dt><dd id="rate">-</dd><dd class="small" id="slower"></dd></div>
+            <div><dt>Simulated time</dt><dd id="time">-</dd><dd class="small" id="lengths"></dd></div>
+            <div><dt>Drag area now</dt><dd id="now">-</dd><dd class="small" id="force"></dd></div>
+            <div><dt>Average drag area</dt><dd id="mean">-</dd><dd class="small" id="mean-note"></dd></div>
+        </dl>
+        <figure>
+            <figcaption>Drag area over time <span class="key now">now</span> <span class="key mean">average</span> <output id="point"></output></figcaption>
+            <svg id="chart" role="img" aria-label="Drag area and its average against car lengths of air"></svg>
+        </figure>
+        <p class="warning"><strong>Use the drag area only to compare shapes, never as a true value.</strong> On a car-like body with a known drag this method read 67 % too high, and published tests disagree with it on turning wheels.</p>
+    </section>
+    <aside>
+        <section>
+            <h2>What to see</h2>
+            <label class="switch"><input type="checkbox" id="vortices" checked><span>Vortices</span></label>
+            <p>Where the air spins. The colour is its speed.</p>
+            <label class="slider"><span>Weak ones too</span><input type="range" id="least" min="0" max="100" value="40" aria-label="Weakest vortex that is drawn"><span>Strong only</span></label>
+            <div class="scale speed" aria-hidden="true"></div>
+            <div class="ticks speed"><span>still</span><span>half</span><span>full wind speed</span></div>
+            <label class="switch"><input type="checkbox" id="slice"><span>Slice of air speed</span></label>
+            <p>A cut through the air, in the same colours.</p>
+            <div class="choice" role="radiogroup" aria-label="Direction of the slice">
+                <label><input type="radio" name="axis" value="1" checked><span>Along</span></label>
+                <label><input type="radio" name="axis" value="0"><span>Across</span></label>
+                <label><input type="radio" name="axis" value="2"><span>Flat</span></label>
+            </div>
+            <label class="slider"><span>Move it</span><input type="range" id="place" min="0" max="100" step="0.5" value="50" aria-label="Place of the slice"><output id="placed"></output></label>
+            <label class="switch"><input type="checkbox" id="pressure"><span>Pressure on the car</span></label>
+            <p>Averaged over the last car length of air.</p>
+            <div class="scale pressure" aria-hidden="true"></div>
+            <div class="ticks"><span>air pulls</span><span>nothing</span><span>air pushes</span></div>
+        </section>
+        <section>
+            <h2>Car</h2>
+            <p id="car">Generated test car. It is no team's design.</p>
+            <div class="buttons">
+                <label class="file"><input type="file" id="file" accept=".stl"><span>Open an STL file</span></label>
+                <button id="back" disabled>Test car</button>
+            </div>
+            <p>Or drop the file on the picture. It stays on this computer.</p>
+            <p>Wheels are filled in as solid discs, because real rims are thinner than the cells.</p>
+            <div class="buttons">
+                <label class="pick">Unit <select id="unit" disabled><option>mm</option><option>cm</option><option>in</option><option>m</option></select></label>
+                <button id="turn" disabled>Swap front and back</button>
+                <button id="roll" disabled>Roll a quarter turn</button>
+            </div>
+        </section>
+        <section>
+            <h2>Resolution</h2>
+            <p>Smaller cells show finer detail and take longer. Parts thinner than a cell are drawn, but the air does not feel them.</p>
+            <table id="sizes"><thead><tr><th>Cell size</th><th>Millions of cells</th><th>Memory</th><th>Wait per car length of air</th></tr></thead><tbody></tbody></table>
+        </section>
+        <section>
+            <h2>What it means</h2>
+            <p><strong>Drag area</strong> is the drag force divided by the pressure of the wind. At 20 m/s, 10 cm² means 0.24 N.</p>
+            <p><strong>A step</strong> is the time in which the air crosses a tenth of a cell. <strong>One car length of air</strong> is the time in which it passes the whole car.</p>
+            <p><a href="check.html">Check the calculation</a> against known answers.</p>
+        </section>
+    </aside>
+</main>
+<script type="module" src="main.js"></script>
+</body>
+</html>

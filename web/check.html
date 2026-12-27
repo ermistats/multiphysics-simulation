@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- © 2026 Ermis Tatsis. All rights reserved. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<title>Browser wind tunnel: checks</title>
+<link rel="stylesheet" href="style.css">
+<main class="page">
+    <h1>Checks of the browser wind tunnel</h1>
+    <p>The same solver runs in the repository on Metal. Here the browser's version repeats one of its runs and three cases with a known answer. It takes about ten seconds.</p>
+    <button id="go" class="main">Run the checks</button>
+    <p id="state" role="status"></p>
+    <div class="scroll"><table id="table"><thead><tr><th>Check</th><th>Here</th><th>Should be</th><th>Difference</th></tr></thead><tbody></tbody></table></div>
+</main>
+<script type="module" src="check.js"></script>
+</html>
