@@ -131,7 +131,7 @@ class Level:
     """The blocks of one cell size: their cells, walls and populations."""
 
     def __init__(self, depth, region, viscosity, cut=None):
-        self.depth, self.region, self.viscosity, self.cut, self.time = depth, region, viscosity, cut, 0
+        self.depth, self.region, self.viscosity, self.cut, self.time, self.clusters = depth, region, viscosity, cut, 0, None
         self.edges, self.owners = np.zeros(1, int), np.zeros(0, int)
 
     @property
@@ -268,18 +268,37 @@ class SparseLattice:
         return out
 
     def _clusters(self, child):
-        """(clusters of the child that have all 26 neighbours, clusters of its rim, corner of the first)."""
-        inside, road = child.region.mask, self.road is not None and child.region.base[2] == 0
-        for axis in range(3):
-            inside = np.repeat(inside, EDGE // 2, axis)
-        deep = inside
-        for axis in range(3):
-            deep = deep & _shifted(deep, axis, 1, self.periodic, road) & _shifted(deep, axis, -1, self.periodic, road)
-        return deep, inside & ~deep, child.region.base * (EDGE // 2)
+        """(clusters of the child whose 26 neighbours all exist or hold no air, clusters of its rim, clusters without any air, corner of the first).
+
+        A grid may end inside a body. If the clusters missing there made a rim, air that the child steps by itself would count as the
+        parent's as well: a sheet between the seam and the wall that is paid for what crosses and that nobody asks for its pressure.
+        """
+        if child.clusters is None:                      # the first call comes while the child's walls are still at hand
+            inside, road = child.region.mask, self.road is not None and child.region.base[2] == 0
+            for axis in range(3):
+                inside = np.repeat(inside, EDGE // 2, axis)
+            solid = np.zeros(inside.shape, bool)
+            if child.cut is not None:                   # cluster k holds the cells 2 k - 1 and 2 k, and so does pair k of the cut's own box
+                full, shape = child.cut.solid, np.array(child.cut.solid.shape) // 2
+                for axis in range(3):
+                    full = np.moveaxis(full, axis, 0)
+                    full = np.moveaxis(full[0:2 * shape[axis]:2] & full[1:2 * shape[axis]:2], 0, axis)
+                first = child.region.base * (EDGE // 2) - (child.cut.low + 1) // 2
+                here = tuple(slice(max(-f, 0), max(min(m, n - f), 0)) for f, m, n in zip(first, solid.shape, shape))
+                there = tuple(slice(h.start + f, h.stop + f) for h, f in zip(here, first))
+                if all(h.stop > h.start for h in here):
+                    solid[here] = full[there]
+            deep = inside | solid
+            for axis in range(3):
+                deep = deep & _shifted(deep, axis, 1, self.periodic, road) & _shifted(deep, axis, -1, self.periodic, road)
+            deep &= inside
+            child.clusters = deep, inside & ~deep, solid, child.region.base * (EDGE // 2)
+        return child.clusters
 
     def _covered(self, child):
-        """(cells of the parent whose 8 clusters are all deep inside the child, the cell of the first)."""
-        deep, _, low = self._clusters(child)
+        """(cells of the parent whose air the child steps by itself: their 8 clusters are deep inside it or hold no air; the cell of the first)."""
+        deep, _, solid, low = self._clusters(child)
+        deep = deep | solid
         for axis in range(3):
             if self.periodic[axis]:
                 deep = deep & np.roll(deep, -1, axis)
@@ -383,7 +402,7 @@ class SparseLattice:
     # --- Seams --------------------------------------------------------------------------------
 
     def _join(self, outer, inner):
-        _, rim, low = self._clusters(inner)
+        _, rim, _, low = self._clusters(inner)
         corners = np.argwhere(rim) + low                            # corner k lies between the cells k - 1 and k
         targets = inner.locate((2 * corners[:, None] + CUBE - 1).reshape(-1, 3)).reshape(-1, 8)
         solid = np.append(_view(inner.flags, np.uint8), SOLID)
@@ -1370,16 +1389,15 @@ class SparseTunnel:
         self.sample_lengths = spacing
         if tally and not self.lattice.tallies:
             self._stored = [self.lattice.stored()] * 2
-        spent, often = 0.0, max(1, round(0.25 / spacing))           # look at it four times a length
+        spent, often = 0.0, max(1, round(0.05 / spacing))           # look at it twenty times a length, before a fault has spread
         while count:
             now = min(often, count)
             found, seconds = self.lattice.run(now * sample, sample, 1 if tally else 0, (self.about - self.origin) / self.coarse)
             self.samples = np.concatenate([self.samples, found])
             self.seconds, spent, count = self.seconds + seconds, spent + seconds, count - now
             self.winds.append((len(self.samples) * spacing, *self.wind()))
-            fastest, where = self._fastest()
-            if not fastest < 6:
-                raise RuntimeError(f"The flow diverged after {len(self.samples) * spacing:.2f} lengths: {fastest:.3g} times the wind at {np.round(where, 5)} m.")
+            if fault := self._fault():
+                raise RuntimeError(f"The flow diverged after {len(self.samples) * spacing:.2f} lengths. {fault}")
         if tally:
             self._stored[1] = self.lattice.stored()
         return spent
@@ -1407,15 +1425,32 @@ class SparseTunnel:
         few = max(1, len(kept) // 4)
         return kept[:few, 1:].mean(axis=0), kept[-few:, 1:].mean(axis=0)
 
-    def _fastest(self):
-        """(speed over the wind's, place) of the fastest air next to a wall, or of the first that is not a number."""
-        worst, where = 0.0, np.zeros(3)
+    def _fault(self, most=6.0):
+        """Where the air next to walls has gone wrong, in words, or None: the fastest cell that still holds numbers, and how many do not."""
+        found, lost = [], 0
         for level in self.lattice.levels:
+            steps = _view(level.flags, np.uint8)[level.wall_index] == 1
             speed = np.linalg.norm(_view(level.airs).reshape(-1, 4)[:level.near_count, :3], axis=1) / self.lattice_speed
-            speed = np.where(_view(level.flags, np.uint8)[level.wall_index] == 1, np.nan_to_num(speed, nan=np.inf), 0)
-            if len(speed) and speed.max() > worst:
-                worst, where = float(speed.max()), self.origin + (level.cells(level.wall_index[speed.argmax()]) + 0.5) * self.coarse / 2 ** level.depth
-        return worst, where
+            sound = np.isfinite(speed)
+            lost += int((steps & ~sound).sum())
+            speed = np.where(steps & sound, speed, 0)
+            if len(speed) and (speed.max() >= most or (steps & ~sound).any()):
+                worst = int(speed.argmax()) if speed.max() >= 1 else int(np.flatnonzero(steps & ~sound)[0])
+                found.append((float(speed[worst]), level, worst))
+        if not found and not lost:
+            return None
+        speed, level, seat = max(found, key=lambda f: f[0])
+        cell = level.cells(level.wall_index[[seat]])[0] + 0.5
+        place = 1e3 * (self.origin + cell * self.coarse / 2 ** level.depth)
+        part = level.wall_part[seat]
+        away = []
+        for finer in self.lattice.levels[max(level.depth, 1):level.depth + 2]:
+            filled = _view(finer.refill["write"][0], PATCH)["target"][:finer.refill["write"][1]].ravel()
+            there = (finer.cells(filled[filled != NONE].astype(np.int64)) + 0.5) / 2.0 ** (finer.depth - level.depth)
+            away.append(f"{np.linalg.norm(there - cell, axis=1).min():.1f} to the seam of level {finer.depth}")
+        return (f"{speed:.3g} times the wind at x {place[0]:.2f}, y {place[1]:.2f}, z {place[2]:.2f} mm, level {level.depth} "
+                f"({1e3 * self.coarse / 2 ** level.depth:g} mm), at the wall of {'the road' if part == ROAD else self.names[part]}; cells {', '.join(away)}. "
+                f"{lost} cells at walls hold no numbers any more.")
 
     def reading(self, lengths=None, batches=8):
         """The Reading of the last `lengths` body lengths (all by default)."""

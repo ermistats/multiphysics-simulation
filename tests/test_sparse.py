@@ -270,16 +270,18 @@ def tilted(size, middle, climb, turn):
 
 BODIES = {"none": lambda: None, "ball": lambda: ball(9.0, (23.3, 23.4, 18.2)), "plate": lambda: tilted((22, 18, 0.4), (23.3, 23.4, 18.2), 0.2, 0.1),
           "plate between cells": lambda: tilted((22, 18, 0.4), (23.3, 23.4, 17.75), 0.2, 0.1),              # at the seam, where the other holds centres of cells
-          "block on the road": lambda: slab((13.3, 14.2, -3), (34.4, 32.8, 9.3))}
+          "block on the road": lambda: slab((13.3, 14.2, -3), (34.4, 32.8, 9.3)), "deep block": lambda: slab((14.6, 14.4, -3), (32.4, 32.6, 9.3))}
 
 
 def closed_box(body, seam, repay=1.0, viscosity=1e-3, gusts=0.03, wind=0.08, excess=0.0, warm=400, steps=800, road=(0, 0, 0)):
     """(what the air lost of its momentum along x, what the body took, what the road took, change of the mass, the lattice): turbulence or an
-    even wind in a closed box over a road. `seam` says where the finer grid is: nowhere, round the body, or ending in its middle."""
+    even wind in a closed box over a road. `seam` says where the finer grid is: nowhere, round the body, round it but not inside it, or ending in its middle."""
     from sim4stem.cfd.sparse import CELLS, GHOST, Region, SparseLattice, _view
     from sim4stem.cfd.surface import ROAD
     n, made, mask = 48, BODIES[body](), np.zeros((12, 12, 10), bool)
-    mask[{"round": slice(1, -1), "half": slice(1, 6), "corner": slice(1, 6)}.get(seam, slice(0, 0)), 1:-1 if seam != "corner" else 6, :8] = True
+    mask[{"round": slice(1, -1), "hollow": slice(1, -1), "half": slice(1, 6), "corner": slice(1, 6)}.get(seam, slice(0, 0)), 1:-1 if seam != "corner" else 6, :8] = True
+    if seam == "hollow":
+        mask[4:8, 4:8, :2] = False                          # begins inside the deep block, right behind its walls
     grids = (0, 1) if seam else (0,)
     cuts = {k: surface.cut(surface.Body(made), np.zeros(3), 0.5 ** k, (-1, -1, -1), (n * 2 ** k, n * 2 ** k, 40 * 2 ** k), (True, True, False), road=True)
             for k in grids} if made else None
@@ -337,6 +339,22 @@ def test_a_seam_through_the_walls_of_a_body_loses_nothing(body):
     """Without the accounts at walls 5 to 90 % of what the air lost was in nobody's account here."""
     lost, force, road, _, lattice = closed_box(body, "half", viscosity=2e-4)
     assert lost == pytest.approx(force + road, rel=1e-2) and lattice.levels[1].faces["unpaid"] == 0 and lattice.cramped < 5
+
+
+@on_gpu
+def test_no_air_belongs_to_two_grids_where_the_finer_one_ends_inside_a_body():
+    """On the car a sheet of coarse cells was left between a seam and the wall of a wing, beside fine cells that step by themselves. It
+    was paid for all that crossed the seam, but nobody asked for its pressure: that ran away, and the flight ended after half a length."""
+    from sim4stem.cfd.sparse import CELLS, CUBE, GHOST, _view
+    lost, force, road, _, lattice = closed_box("deep block", "hollow", viscosity=2e-4)
+    outer, inner = lattice.levels
+    cells = outer.cells(np.flatnonzero(_view(outer.flags, np.uint8)[:-CELLS] < GHOST))
+    own = np.append(inner.usable_air[:inner.count * CELLS], False)[inner.locate((2 * cells[:, None] + CUBE).reshape(-1, 3))].reshape(-1, 8)
+    solid = surface.cut(surface.Body(BODIES["deep block"]()), np.zeros(3), 0.5, (-1, -1, -1), (96, 96, 80), (True, True, False), road=True).solid
+    at = 2 * cells[:, None] + CUBE + 1
+    inside = solid[at[..., 0] % 96, at[..., 1] % 96, np.minimum(at[..., 2], 79)]
+    assert not (own.any(axis=1) & (own | inside).all(axis=1)).any()
+    assert lost == pytest.approx(force + road, rel=1e-2)
 
 
 @on_gpu
