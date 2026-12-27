@@ -68,6 +68,8 @@ class Lattice:
     Faces that are not periodic lose their outermost layer of cells to the boundary condition.
     """
 
+    stride = 1          # steps taken at a time; more with coarser grids round this one (nested.py)
+
     def __init__(self, labels, viscosity, walls=(Wall(),), faces=("periodic",) * 6, inlet=(0.0, 0.0, 0.0),
                  force=(0.0, 0.0, 0.0), smagorinsky=0.0, sponge=0, sponge_viscosity=0.0, distance=None,
                  half_storage=False):
@@ -79,7 +81,7 @@ class Lattice:
                 raise ValueError(f"Both {axis} faces must be periodic, or neither.")
         if self.labels.max() > len(self.walls):
             raise ValueError("Every solid label needs a wall.")
-        self.half, self.time = half_storage, 0
+        self.half, self.time, self.viscosity, self.force = half_storage, 0, viscosity, tuple(force)
         self.params = np.array([3 * viscosity + 0.5, 18 * 2 ** 0.5 * smagorinsky ** 2, *force, *inlet,
                                 self.shape[0] - 1 - sponge, max(sponge, 1), 3 * sponge_viscosity], np.float32)
         self._queue = _device().newCommandQueue()
@@ -95,13 +97,9 @@ class Lattice:
         for axis in range(3):
             near = near | np.roll(near, 1, axis) | np.roll(near, -1, axis)
         flags[near & ~solid & (flags != GHOST)] = 1
-        near_cells = np.flatnonzero(flags.ravel() == 1).astype(np.uint32)
-        self._near_count = len(near_cells)
-        cells = flags.size
-        self.fluid_cells = int((flags < GHOST).sum())
         self._flags = self._buffer(flags)
-        self._near = self._buffer(near_cells if len(near_cells) else np.zeros(1, np.uint32))
-        self._populations = _device().newBufferWithLength_options_(27 * cells * (2 if half_storage else 4), 0)
+        self._list_near_cells(flags)
+        self._populations = self._empty(27 * flags.size * (2 if half_storage else 4))
         motion = np.array([[*w.velocity, *w.rotation, *w.centre] for w in self.walls] or [[0] * 9], np.float32)
         self._walls = self._buffer(motion)
         self.has_distance = distance is not None
@@ -115,7 +113,37 @@ class Lattice:
         self.populations_bytes = self._populations.length()
         self.set_state(np.zeros(3), 0.0)
 
+    @property
+    def grids(self):
+        return (self,)
+
+    @property
+    def work(self):
+        """Cell updates per step."""
+        return float(np.prod(self.shape))
+
+    @property
+    def stepped(self):
+        """Mask of the fluid cells that this grid steps itself."""
+        return self._view(self._flags, np.uint8).reshape(self.shape) < GHOST
+
+    def skip(self, cells):
+        """Leave these fluid cells (a mask) out of the steps: a finer grid covers them."""
+        flags = self._view(self._flags, np.uint8).reshape(self.shape)
+        flags[cells & (flags < GHOST)] = GHOST
+        self._list_near_cells(flags)
+
+    def _list_near_cells(self, flags):
+        near = np.flatnonzero(flags.ravel() == 1).astype(np.uint32)
+        self._near_count = len(near)
+        self._near = self._buffer(near if len(near) else np.zeros(1, np.uint32))
+        self.fluid_cells = int((flags < GHOST).sum())
+
     # --- Metal plumbing -----------------------------------------------------------------------
+
+    @staticmethod
+    def _empty(length):
+        return _device().newBufferWithLength_options_(int(length), 0)
 
     def _buffer(self, array):
         array = np.ascontiguousarray(array)
@@ -144,14 +172,17 @@ class Lattice:
             self._pipelines[key] = pipeline
         return self._pipelines[key]
 
-    def _commands(self, encode):
-        """Run one command buffer to its end and return its GPU seconds."""
-        commands = self._queue.commandBuffer()
-        encoder = commands.computeCommandEncoder()
+    def _bind(self, encoder):
         for index, buffer in ((0, self._populations), (1, self._flags), (3, self._walls),
                               (4, self._outlet), (5, self._rows), (11, self._distance), (12, self._near)):
             encoder.setBuffer_offset_atIndex_(buffer, 0, index)
         encoder.setBytes_length_atIndex_(self.params.tobytes(), self.params.nbytes, 2)
+
+    def _commands(self, encode):
+        """Run one command buffer to its end and return its GPU seconds."""
+        commands = self._queue.commandBuffer()
+        encoder = commands.computeCommandEncoder()
+        self._bind(encoder)
         encode(encoder)
         encoder.endEncoding()
         commands.commit()
@@ -171,7 +202,7 @@ class Lattice:
 
     def set_state(self, velocity, excess=0.0):
         """Start again from equilibrium. `velocity` broadcasts to (nx, ny, nz, 3), `excess` to (nx, ny, nz)."""
-        state = _device().newBufferWithLength_options_(16 * int(np.prod(self.shape)), 0)
+        state = self._empty(16 * np.prod(self.shape))
         view = self._view(state, np.float32).reshape(*self.shape, 4)
         view[..., :3] = velocity
         view[..., 3] = excess
@@ -187,7 +218,7 @@ class Lattice:
         """(velocity [..., 3], density excess) of the cells in box = (x0, y0, z0, x1, y1, z1)."""
         low, high = (box[:3], box[3:]) if box is not None else ((0, 0, 0), self.shape)
         size = [int(b - a) for a, b in zip(low, high)]
-        out = _device().newBufferWithLength_options_(16 * int(np.prod(size)), 0)
+        out = self._empty(16 * np.prod(size))
         corner = np.array([*low, 0], np.uint32)
 
         def encode(encoder):
@@ -211,9 +242,12 @@ class Lattice:
                     order.append(("open_face", axis, bool(upper), kind == "outlet", across))
                 elif kind == "slip":
                     order.append(("slip_face", axis, bool(upper), False, across))
-                elif kind not in ("periodic", "wall"):
+                elif kind not in ("periodic", "wall", "seam"):
                     raise ValueError(f"Unknown face {kind!r}.")
         return order
+
+    def _encode_stride(self, encoder, links):
+        self._encode_step(encoder, links)
 
     def _encode_step(self, encoder, links):
         odd = self.time % 2 == 1
@@ -235,8 +269,10 @@ class Lattice:
         Forces are averages over each `sample` steps with shape (samples, len(on), 3), moments are
         about the point `about`. Pressure counts from the resting density, so where a part touches
         another solid that patch carries ambient pressure. `busy` bounds one command buffer (s),
-        so that the screen stays responsive.
+        so that the screen stays responsive. `steps` and `sample` are multiples of `stride`.
         """
+        if steps % self.stride or sample % self.stride:
+            raise ValueError(f"Take steps and samples in multiples of {self.stride}.")
         force, moment, seconds, batch = [], [], 0.0, 1
         links = self._links(tuple(on)) if len(on) else None
         self._load = 0.0
@@ -245,7 +281,7 @@ class Lattice:
             target = min(sample, steps - done)
             if links:
                 self._view(links["total"], np.float32)[:] = 0
-            todo = target
+            todo = target // self.stride
             while todo:
                 count = min(batch, todo)
 
@@ -254,7 +290,7 @@ class Lattice:
                         encoder.setBuffer_offset_atIndex_(links["where"], 0, 6)
                         encoder.setBuffer_offset_atIndex_(links["total"], 0, 7)
                     for _ in range(count):
-                        self._encode_step(encoder, links["count"] if links else 0)
+                        self._encode_stride(encoder, links["count"] if links else 0)
                 spent = self._commands(encode)
                 seconds += spent
                 todo -= count

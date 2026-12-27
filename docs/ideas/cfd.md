@@ -1,6 +1,6 @@
 # 3D aerodynamics on the GPU
 
-26 December 2026. Every number is marked published, computed (by this solver or by the engine's paper model) or assumed. Nothing here was measured by us.
+27 December 2026 (first version 26 December, on one uniform grid). Every number is marked published, computed (by this solver or by the engine's paper model) or assumed. Nothing here was measured by us.
 
 ## What was built and what it showed
 
@@ -8,13 +8,34 @@
 
 | File | Role |
 |---|---|
-| `kernels.metal` | D3Q27 cumulant collision, one copy of the flow in memory, walls, inlet, outlet, forces |
-| `lattice.py` | The solver in lattice units: walls that move or spin, body force, momentum-exchange forces and moments |
+| `kernels.metal` | D3Q27 cumulant collision, one copy of the flow in memory, walls, inlet, outlet, forces, seams between grids |
+| `lattice.py` | The solver on one grid: walls that move or spin, body force, momentum-exchange forces and moments |
+| `nested.py` | `NestedLattice` and `NestedTunnel`: grids inside grids, each with half the cell and half the time step |
 | `tunnel.py` | `WindTunnel(solid, cell, ...)`: voxel body in, drag, lift, side force, pitching moment and their part-by-part split out |
 | `shapes.py` | Original test bodies: sphere, box, the generic Ahmed car, a block car with four rolling wheels |
-| `validation.py` | Every check below: `python -m sim4stem.cfd.validation sphere` (or `analytic`, `cube`, `ahmed`, `wheel`, `cars`, `storage`, `speed`) |
+| `validation.py` | Every check below: `python -m sim4stem.cfd.validation` with `analytic`, `sphere`, `cube`, `ahmed`, `wheel`, `cars`, `storage`, `speed`, `seams`, `nested-sphere`, `nested-ahmed`, `nested-wheel` or `test-car` |
 
-**In short:** the solver is correct where the flow is resolved, and within 3 to 13 % on a cube and a sphere 24 cells across, up to Re 10 000. On a car-like body with a round nose, at our cars' Reynolds number, it reads 67 % too high. **Do not put its CdA in the race model.** It can order shapes that differ by more than about 10 %, but it recovered only a sixth of one published 9.5 % effect.
+**In short**
+
+- With fine cells only near the body, the sphere now agrees with published drag to within 3 % from Re 100 to 10 000 (it was 3-9 % high), and the published 9.5 % gain of a hollow base comes out at 9.0 ± 1.5 %.
+- The small Ahmed car, close to our cars in size and speed, reads 19 % too high at 0.5 mm cells. It read 67 % too high on the uniform grid. It is still falling with every refinement, so the solver does not give an absolute drag to better than about 20 % on a car with a round nose.
+- The plain test car reads 23.7 cm² at 0.5 mm. The solver's known errors on such a body are upwards (air reattaching too late at round edges, too much drag from rolling wheels), so the true value is more likely 17-24 cm². **The 18.8 cm² reported on 26 December was wrong**, because that grid had lost most of the wheels.
+- The paper's 40.4 cm² for car A is outside anything found here for a car of this size. It would need a drag coefficient of 1.3 on the test car's frontal area; a cube has 1.05.
+
+### How the grids join
+
+Each inner grid keeps the lattice speed, so sound and Mach number are the same everywhere. Two layers of inner cells are filled from the outer grid and one ring of outer cells from the inner grid, once per outer step. The filling is the compact quadratic interpolation of Kutscher, Geier & Krafczyk (2018, equations 79 to 103): eight velocities fix the trilinear part, and the strain rates carried by the stresses fix the squares.
+
+One change to the published scheme was needed. It restarts the third-order cumulants from zero at the seam. With the relaxation rates used here they live for many steps, and dropping them made a thin channel flow run 2-4 % too fast. They are now carried across, scaled like second derivatives, and the error is 0.1 %.
+
+| Check of the seam | Result (computed) |
+|---|---|
+| Decaying vortex across 3 grids, 32 and 64 cells | second order (2.1-2.5) in every grid; the errors of the uniform grid or less |
+| Channel, seam along the flow, 8 / 16 / 32 cells | 0.37 / 0.09 / 0.05 % |
+| Channel, seams across the flow, 8 / 16 / 32 cells | 0.53 / 0.11 / 0.01 % |
+| Flow through two seams at viscosity 0.002, against exact | 1.001 (1.025 with the published restart) |
+| Sound pulse through a finer slab | 0.13 % comes back |
+| Mass | 7 × 10⁻⁶ of the pulse's mass; a closed turbulent box drifts by 0.04 % in ten turnovers, against 10⁻⁹ on one grid. Nearly conserved, not exactly |
 
 ### Speed and memory (computed, Apple M4 Pro, 16 GPU cores)
 
@@ -23,55 +44,75 @@
 | 32-bit | 1070-1110 | 110 bytes |
 | 16-bit | 1910-1980 | 56 bytes |
 
-This is open air on a 5.7 million cell grid with the GPU to itself. Memory includes cell flags and wall distances. The 16-bit storage changes the sphere's drag by +1.0 % at Re 100 and by nothing measurable at Re 10 000 (0.471 ± 0.003 against 0.473 ± 0.001), so compare only runs with the same storage.
+This is open air on one 5.7 million cell grid with the GPU to itself. Nested runs reached 700-1400 million per second in 16-bit. The 16-bit storage changes drag by about 1 % (Ahmed car at 2 mm: 0.611 against 0.603), so compare only runs with the same storage.
 
-### Validation
+### Validation, old and new
 
-| Case | Computed | Reference | Error |
-|---|---:|---:|---:|
-| Decaying vortex (Taylor-Green), 16 / 32 / 64 cells | 1.6 % / 0.40 % / 0.09 % | exact | order 2.0-2.1 |
-| Plane channel (Poiseuille), 8 / 16 / 32 cells | 0.09 % / 0.018 % / 0.006 % | exact | order 1.6-2.3; 32 cells is near rounding |
-| Torque on a spinning cylinder in a fixed one, radius 6 / 12 / 24 cells, staircase walls | 1.001 / 1.011 / 1.016 | 1 | up to 1.6 %, not falling |
-| Sphere, Re 100, 10 / 16 / 24 cells across | 1.188 / 1.141 / 1.131 | 1.084-1.10 | +9 / +5 / +4 % |
-| Sphere, Re 300, 16 / 24 cells | 0.685 / 0.664 | 0.655-0.683 | at the top of the range / inside it |
-| Sphere, Re 1000, 16 / 24 cells | 0.532 ± 0.005 / 0.514 ± 0.012 | 0.471-0.478 | +12 / +8 % |
-| Sphere, Re 10 000, 16 / 24 cells | 0.473 ± 0.001 / 0.431 ± 0.001 | 0.38-0.40 (Re 3700-5000) | +18 / +8 % or more |
-| Cube, face on, Re 10 000, 16 / 24 cells | 1.055 ± 0.004 / 1.023 ± 0.022 | 1.05 | +0.5 / -3 % |
-| Small Ahmed car, 261 mm, Re 236 000 on length, 50 / 75 cells long | 0.693 ± 0.002 / 0.689 ± 0.003 | 0.412 ± 0.002 | **+67 %** |
-| The same with a hollow base 0.33 heights deep | -1.0 ± 0.9 % / -1.5 ± 0.7 % | -9.5 % (another solver, Re 400 000) | **a sixth of it** |
-| Single wheel on the road, Re 530 000, rolling against still, 15 / 24 cells | +3 / +12 % drag | lower when rolling (SAE 2019-01-0647, "post critical" Re) | **wrong sign** |
+| Case | Published | One uniform grid (26 December) | Nested, same fine cell | Nested, finer |
+|---|---:|---:|---:|---:|
+| Sphere, Re 100 | 1.084-1.10 | 1.131 (24 cells across) | 1.127 | **1.099** (48 cells, wide tunnel) |
+| Sphere, Re 300 | 0.655-0.683, side force 0.060-0.071 | 0.664, no side force yet | 0.679 ± 0.003, side force 0.068 | |
+| Sphere, Re 1000 | 0.471-0.478 | 0.514 ± 0.012 (24) | 0.516 ± 0.012 | **0.476 ± 0.007** (48, wide) |
+| Sphere, Re 10 000 | 0.39-0.41 (correlations of Morrison and of Clift) | 0.431 (24) | 0.439 ± 0.003 | **0.406 ± 0.001** (48, wide) |
+| Ahmed car, 261 mm, 13.6 m/s | 0.412 ± 0.002 | 0.689 (3.5 mm) | 0.680 ± 0.006 | 0.611 (2 mm), 0.547 ± 0.007 (1 mm), **0.491 ± 0.005** (0.5 mm) |
+| - of which on the base | 0.189 | 0.196 | 0.224 | 0.224, 0.216, 0.208 |
+| - of which on the nose | not given | 0.369 | 0.339 | 0.267, 0.213, 0.148 |
+| Hollow base, 0.33 heights deep | -9.5 % (another solver, Re 400 000) | -1.5 ± 0.7 % (3.5 mm) | | **-9.0 ± 1.5 %** (1 mm) |
+| Cube, Re 10 000 | 1.05 | 1.055 / 1.023 (16 / 24 cells) | 1.027 ± 0.008 (24, wide) | 1.038 ± 0.019 (48, wide) |
+| Rolling against still wheel | about -20 % (computed by others, high Re); lower "post critical" (measured) | +12 % (24 cells, Re 530 000) | +15 % (60 cells) | **+9 ± 2.5 %** (120 cells, Re 37 000) |
 
-- The ± is the time-averaging error only.
-- Blockage is 1.6-2.1 % for the sphere and cube and 3.7-3.9 % for the Ahmed car, between frictionless walls. At Re 100 a tunnel twice as wide lowers the sphere from 1.188 to 1.155, so about 3 % of each sphere value is the tunnel.
-- Published sphere correlations differ from each other by up to 20 % between Re 2000 and 100 000 (Geier et al. 2015).
-- The Ahmed experiment is the best match we found to a STEM car: 261 mm long, 13.6 m/s. The paper does not give its nose radius, leg positions or floor boundary layer, so those are assumed. They are unlikely to explain a factor of 1.7.
+- The ± is the time-averaging error only. Two readings with ± 0.005 make a difference of ± 1.5 % on the Ahmed car.
+- The wide tunnel has 0.5 % blockage; the first two sphere columns have 1.5-1.7 %, which was worth about 3 % of drag.
+- Exact flows on one grid (vortex, channel, spinning cylinder) are second order or within 1.6 %, as before.
+- On the 2 mm Ahmed car, moving the seams outwards changes drag by +0.3 %, 32-bit storage by -1.3 %, and half the lattice speed by -0.3 %. The cell size is what matters.
+- The Ahmed paper does not say what nose radius it used, how thick the floor's boundary layer was, or whether the drag of the four legs (0.09-0.10 here) was taken off. So the target itself is uncertain by up to about 20 %. Nothing was adjusted to come closer to it.
 
-**Why the round nose fails.** Splitting the surface force of the 75-cell run (`Reading.points`, `Reading.load`) gives 0.196 on the base, where the experiment has 0.189, then 0.10 on the legs, 0.02 on the sides and 0.37 on the nose. In a development run with frictionless walls, which keep the flow attached there, the nose gave 0.05. The air separates at the rounded edge, because the nose radius is only 5-7 cells and the real boundary layer there is a fraction of one cell. A cube has no such problem: its sharp edges fix the separation.
+**What still limits it.** The error on the Ahmed car sits on the nose. The air separates at the rounded edge and reattaches too late, because the boundary layer there is a few tenths of a millimetre thick. Each halving of the cell takes about 0.06 off the drag, from 2 mm to 0.5 mm alike, so there is no sign yet of where it stops. Reaching the measured value on this trend would need cells near 0.2 mm, about 16 times the cells and 40 times the time of the 0.5 mm run (30 minutes).
 
-### Can a 200 mm car at 20 m/s be run?
+### The test car of `geometry/testcar.py`
 
-Yes, at its real Reynolds number of 267 000, but not resolved. The viscosity is right; the thin layer at the wall is not.
+A plain original car, 224 mm long with its cartridge, 30.8 cm² of frontal area, no halo and no tether guides. Speed 20 m/s, moving road, rolling wheels.
 
-| Cell | Cells | Memory, 16-bit | Time, 20 car lengths of air | Cells in a 5 mm floor gap |
-|---:|---:|---:|---:|---:|
-| 2.5 mm | 2.8 M | 0.16 GB | 0.4 min | 2 |
-| 2.0 mm | 5.5 M | 0.31 GB | 1 min | 2.5 |
-| 1.5 mm | 13 M | 0.73 GB | 3 min | 3.3 |
-| 1.0 mm | 44 M | 2.5 GB | 16 min | 5 |
-| 0.5 mm | 353 M | 20 GB | 4 h | 10 (does not fit) |
+| Cell | CdA, true wheels | CdA, wheels filled to solid discs |
+|---:|---:|---:|
+| 3 mm | 18.2 (a quarter or less of the wheels present) | 26.9 |
+| 2 mm | 20.4 or 28.4, depending on how finely the rims were sampled | 27.4 |
+| 1 mm | 24.3 or 25.9, likewise | 22.1 |
+| 0.5 mm | **23.7** | not run |
 
-Times are derived from the free-GPU speed above; runs took up to three times longer while another program used the GPU. Runs were made at 3.33, 2.5 and 2.0 mm only.
+- Averaging errors are 0.04-0.14 cm². At 0.5 mm the body holds 11.6 cm² and the four wheels 12.2 cm².
+- **An honest error.** Refining from 1 to 0.5 mm took off 0.6-2.2 cm², and on the Ahmed car the same trend was not finished. The Ahmed car at 0.5 mm read 19 % too high, which would make this one 19.9. Rolling the wheels adds 4.2 cm² at 1 mm (25.9 against 21.7 with wheels and road still), and that effect has the wrong sign against published wheel tests. Taking off both gives 17. So: 23.7 computed, 17-24 likely. This range is a judgement from those checks, not a confidence interval.
 
-Left unresolved, at any cell size that fits:
-- the boundary layer: laminar thickness 5x/√Re_x = 0.6 mm at 20 mm from the nose, 1.4 mm at mid-length, 1.9 mm at the tail (derived), so one cell or less;
-- hence laminar separation, transition and reattachment on round noses, wheels and wing edges, and the skin friction;
-- wings and fins thinner than about two cells, axles, eyelets, the tether line, and slots beside the wheels.
+### Is the paper's 40.4 cm² right?
+
+This solver cannot settle it, because car A's shape is not here. What can be said:
+
+- 40.4 cm² on 30.8 cm² of frontal area is a drag coefficient of 1.31. The cube, face on, has 1.05 (published) and 1.03-1.04 (here). A blunt block car with four exposed wheels reads 28-30 cm² at 2-3 mm, and those grids read high.
+- With the test car's coefficient of 0.77 (computed), 40.4 cm² needs 52 cm² of frontal area.
+- The solver has read high on every round body with a published drag; on the cube it is 1-3 % low. A correct value for a car like the test car is therefore unlikely to be above 24 cm².
+- So the external CFD behind 0.985 N at 20 m/s should be checked first: half or full car, units, reference speed, frontal area. If car A had 17-24 cm², the paper's model would finish 146-106 ms earlier (1.048-1.088 s instead of 1.194 s), and the race times would then need a loss that the model does not have.
+
+### The rolling wheel
+
+A plain disc 0.46 diameters wide on the road, computed with nested grids:
+
+| Reynolds number on diameter | Cells across | Still | Rolling | Difference |
+|---|---:|---:|---:|---:|
+| 530 000 | 60 | 0.879 ± 0.015 | 1.009 ± 0.008 | +15 % |
+| 530 000 | 120 | not run | 0.999 ± 0.010 | |
+| 37 000 (our cars at 20 m/s) | 60 | 0.868 ± 0.020 | 1.013 ± 0.006 | +17 % |
+| 37 000 | 120 | 0.922 ± 0.023 | 1.006 ± 0.006 | +9 % |
+
+- **At high Reynolds number the sign is still wrong.** Diasinos, Barber & Doig (2015) computed nearly 20 % less drag when the wheel turns, and Rajaratnam & Walker (SAE 2019-01-0647) measured less at "post critical" Reynolds numbers.
+- **At our cars' Reynolds number no published test was found**, so the +9 % is neither confirmed nor refuted. The rolling value no longer changes with the grid; the still one does.
+- The size of the contact patch matters. Diasinos et al. report up to 52 % difference in lift from how it is modelled. Here it is closed where the gap is under one cell.
 
 ### Can differences between shapes be trusted?
 
-Block car of `shapes.py` (not a real car), moving road, rolling wheels. CdA in cm², change against the block in brackets:
+- **At 1 mm, better than before.** The hollow base is the one shape change with a published answer that was tried, and it went from a sixth of the effect at 3.5 mm to the published value, within the averaging error, at 1 mm.
+- **At 2-3.5 mm, order only.** The table below is from uniform grids and stands with that caution.
 
-| Shape | 3.33 mm | 2.5 mm | 2.0 mm |
+| Block car, CdA in cm² | 3.33 mm | 2.5 mm | 2.0 mm |
 |---|---:|---:|---:|
 | Block car | 30.3 | 28.4 | 29.3 |
 | Wedge nose | 26.5 (-12 %) | 24.3 (-15 %) | 24.4 (-17 %) |
@@ -79,30 +120,19 @@ Block car of `shapes.py` (not a real car), moving road, rolling wheels. CdA in c
 | Body 6 mm wider (nearly closes the gap to the wheels) | 27.6 (-9 %) | 25.5 (-10 %) | 27.0 (-8 %) |
 | No wheels | 13.4 (-56 %) | 11.2 (-60 %) | 12.1 (-59 %) |
 
-Averaging errors are 0.05-0.25 cm². At 3.33 mm the model's own settings were changed too:
+With the Smagorinsky model on, the wedge's gain at 3.33 mm falls from 12 to 7 %; with Re / 10 it is 13 %, with staircase walls 15 %.
 
-| Change against the block | As above | Smagorinsky 0.1 | Re / 10 | Staircase walls |
-|---|---:|---:|---:|---:|
-| Wedge nose | -12 % | -7 % | -13 % | -15 % |
-| Tapered tail | -2 % | -3 % | -3 % | 0 % |
+- **Rule for use:** compare shapes at 1 mm or finer, same storage and grids, and quote no difference under about 3 %. Lift and pitching moment are not validated.
 
-- **Repeatable:** every change kept its order on all three grids, and the block car itself moved by only 7 %. The wedge's gain lies anywhere between 7 and 17 %, depending on grid and settings.
-- **Repeatable is not the same as right.** The one shape change that could be checked against a published value, the hollow base, came out at -1.5 % instead of -9.5 %, in two consistent runs. Effects that depend on the layer of air leaving the body are damped.
-- **So:** use the order of two shapes only when they differ by more than about 10 % on at least two grids, and the difference is in their blunt shape (frontal area, wheels, a bluff nose). Its size is indicative only. Round noses, base details and anything smaller are not to be trusted.
-- **Wheels:** not validated. Rolling wheels and a moving road raise the block car's drag from 23.8 to 30.3 cm² at 3.33 mm. A single rolling wheel also reads more drag than a still one here, and published tests say less.
-- **Lift and pitching moment:** not validated. The block car's lift changes by half between grids.
-- **Never quote a CdA**, and keep storage, grids and settings the same for every shape compared.
-
-**A hint about the paper's 40 cm².** The plain test car of `geometry/testcar.py` (no halo, no tether guides), voxelised and run at 2 mm, reads 18.8 cm² here. This solver read too high on the one car-like body with a measured drag. So the 0.985 N at 20 m/s (40 cm²) used for car A deserves a check of its CFD set-up: half or full car, units, reference speed. This is a hint, not evidence, because the two cars are different shapes.
-
-In race time (computed with the paper model, car A, CdA 40.4 cm²): 1 % of drag is 2.8 ms and 1 cm² is 7.0 ms. An error of 50 % in drag is worth 156 ms, more than the paper model misses by.
+In race time (computed with the paper model, car A, CdA 40.4 cm²): 1 % of drag is 2.8 ms and 1 cm² is 7.0 ms.
 
 ### Mistakes found on the way, worth remembering
 
-- **A road moving with the air was unstable.** The usual moving-wall term, 6 w c·u, is not Galilean invariant. At low viscosity, 1 % noise beside the road grew to twice the wind speed. The wall now reflects in its own frame, and a test holds the air uniform to 0.02 % of the wind speed.
-- **Cells whose centre is almost on a wall diverged beside a spinning wheel.** They now count as 0.1 cell away. Calling them solid instead also cured it, but raised the sphere at Re 10 000 from 0.43 to 0.52.
-- **Rolling wheels pumped air under themselves.** In the last cell-high wedge between wheel and road, pressure reached 20 times the dynamic pressure, and a single wheel read 50 % too much drag against a still one. The contact patch is now closed, and a test guards it.
-- **Wall functions were tried in development runs and left out.** The Werner-Wengle law, imposed through a slip velocity, lowered the Ahmed drag from 0.70 to 0.59 at 50 cells but did not cure the nose separation. An earlier form made the sphere too low at Re 10 000 (0.30), and the law was unstable once the slip could exceed the air speed. Frictionless walls kept the nose attached but let the air wrap round the sharp tail.
+- **Thin walls fall between cells.** The test car's rims are 0.8 mm. At 2 mm the grid held a quarter of the front wheels' frontal area and a fifth of the rear wheels', so the 18.8 cm² reported on 26 December was for a car without most of its wheels. The tunnel now warns when a wheel loses more than a fifth of its frontal area.
+- **A road moving with the air was unstable.** The usual moving-wall term, 6 w c·u, is not Galilean invariant. The wall now reflects in its own frame, and a test holds the air uniform to 0.02 % of the wind speed.
+- **Rolling wheels pumped air under themselves.** In the last cell-high wedge between wheel and road, pressure reached 20 times the dynamic pressure. The contact patch is now closed. The problem is real and not only numerical: lubrication theory gives an infinite drag for a perfect cylinder rolling in contact (Terrington, Thompson & Hourigan 2025), so the size of the contact patch is part of the answer.
+- **Cells whose centre is almost on a wall diverged beside a spinning wheel.** They now count as 0.1 cell away.
+- **Wall functions were tried and left out.** The Werner-Wengle law lowered the Ahmed drag at 5 mm cells but did not cure the nose, and frictionless walls let the air wrap round the sharp tail.
 
 ## Ideas, ranked
 
@@ -110,18 +140,20 @@ Effects are on car A with the paper model unless stated.
 
 ### 1. Measure one car's CdA
 - **Method:** pull a car's mass and speed down a track with no cartridge, dv/dt = -(½ρ CdA v² + R)/m_eff, or hang it on a load cell in a small wind tunnel at 10-20 m/s.
-- **Why:** 1 cm² is 7 ms, and no solver in this project has an error that small. It also separates drag (∝ v²) from friction (constant), which finish times cannot.
+- **Why:** 1 cm² is 7 ms, and the solver's error on a car is still 3-5 cm². It would settle the 40.4 cm² question in an afternoon. It also separates drag (∝ v²) from friction (constant), which finish times cannot.
 - **Needs:** light gates or a video at 240 frames per second, or a 5 N load cell. **Validate:** a sphere or cube of the same size first. **Effort:** M. **Risk:** drag is only 0.2-1 N, so vibration and the line guides matter.
 
-### 2. A finer grid only near the car
-- **Method:** two or three nested lattices, each with half the cell and half the step, joined by the compact second-order interpolation of Geier et al. (2015).
-- **Why:** 0.5 mm cells at the car for about 35 M cells instead of 353 M (derived). This is the only honest way to better absolute drag; the published drag-crisis runs used 410-640 cells across a sphere.
-- **Needs:** nothing new. **Validate:** sphere Re 1000-10 000, then the 261 mm Ahmed car. **Effort:** L. **Risk:** in-place streaming at the seams; a run takes 10-30 min.
+### 2. Finest cells on the nose and wheels only
+- **Method:** let a seam cut through the body, so that a fourth and fifth grid can cover just the rounded nose and the front wheels at 0.25 and 0.12 mm. The seam's cubes then need the wall treatment that the road already has.
+- **Why:** the remaining 19 % on the Ahmed car sits on the nose. On the test car 19 % of drag is about 26 ms in the race. Covering the whole body at 0.2 mm would take 40 times the 0.5 mm run.
+- **Validate:** the same Ahmed car, then a sphere cut by a seam. **Effort:** M. **Risk:** the drag may level off above the measured value, which would point to the unknown legs and nose radius.
+
+(The nested grids that were idea 2 on 26 December are built; results above.)
 
 ### 3. A wall-stress model that knows sharp edges
 - **Method:** impose the stress of a wall law on a short running average, switch it off where 1/|∇²d| is under about 3 cells (d = wall distance), and take the speed from the second cell.
 - **Why:** friction is 5-15 % of a car's drag (derived from flat-plate laws), and round-nose separation is worth far more: tens of ms. **Validate:** flat plate, then sphere and Ahmed car together. **Effort:** M-L.
-- **Risk:** three versions failed here. A turbulent wall law is also wrong where the real layer is laminar.
+- **Risk:** three versions failed on one grid. A turbulent wall law is also wrong where the real layer is laminar.
 
 ### 4. Drag with the cartridge jet on
 - **Method:** a patch of outflow at the nozzle with the jet's momentum flux (not its speed, which is sonic), and compare base pressure with it off.
@@ -134,19 +166,19 @@ Effects are on car A with the paper model unless stated.
 
 ### 6. Wheels and their gaps
 - **Method:** sweep wheel width, gap to the body, covers and body width at the wheels.
-- **Why:** removing the wheels cut drag by 56-60 %, and nearly closing the gap beside them by 8-10 %, on every grid. A tenth of the wheels' share is 6 % of drag, about 17 ms. **Needs:** 1 mm cells for the gaps. **Validate first:** published isolated-wheel tests, rolling against still, because the sign is wrong today. **Effort:** M. **Risk:** wheel flow is very sensitive to rim detail.
+- **Why:** on the test car the wheels hold half of the drag at 0.5 mm, and on the block car removing them cut it by 56-60 %. A tenth of a half is 5 % of drag, about 14 ms. **Needs:** 0.5 mm cells for thin rims. **Validate first:** a rolling wheel at Re 37 000 in a small tunnel, because no published test was found there and the sign is wrong at high Re. **Effort:** M. **Risk:** wheel flow is very sensitive to rim detail.
 
 ### 7. Grid extrapolation with a stated error
 - **Method:** three grids per shape, fit CdA(h) = CdA_0 + C h^p, and report the spread as the error.
-- **Why:** it replaces a hand-made rule with a number for each comparison. **Effort:** S. **Risk:** the block car above is not monotonic (30.3, 28.4, 29.3), so the fit can fail; saying so is the useful output.
+- **Why:** it replaces a hand-made rule with a number for each comparison. **Effort:** S. **Risk:** the test car is not monotonic (26.9, 27.4, 22.1 with filled wheels) and the Ahmed car falls by the same step each time, so p is close to zero and the fit has no limit. Saying so is the useful output.
 
 ### 8. Overnight sweeps with common noise
-- **Method:** queue 20-50 variants at 1.5 mm, 3 min each, same start noise, and test paired differences.
-- **Why:** time-averaging error is 0.3-0.7 % of drag, 1-2 ms, so noise is not the limit. **Needs:** the voxeliser in `geometry`. **Effort:** S. **Risk:** precise but biased rankings; use only with ideas 1 or 7.
+- **Method:** queue 20-50 variants at 1 mm with nested grids, about 4 min each, same start noise, and test paired differences.
+- **Why:** time-averaging error is 0.3-0.7 % of drag, 1-2 ms, so noise is not the limit. **Needs:** the voxeliser in `geometry`. **Effort:** S. **Risk:** precise but biased rankings; check the winner at 0.5 mm.
 
 ### 9. Floor gap study
 - **Method:** same car at 2, 4, 6 and 8 mm, with at least 4.5 cells in the gap (the website's 2D tunnel needed that for grids to agree within 2 %).
-- **Why:** 5 mm needs 1.1 mm cells; every floor result above has fewer. Ride height is free to change on a real car. **Effort:** S with idea 2, otherwise 15 min a run. **Risk:** none beyond time.
+- **Why:** 5 mm needs 1.1 mm cells, which nested grids now allow. Ride height is free to change on a real car. **Effort:** S, about 4 min a run. **Risk:** none beyond time.
 
 ### 10. Head, tail and side wind
 - **Method:** turn the inflow by atan(w/v) and use the air speed in the race model.
@@ -162,7 +194,7 @@ Effects are on car A with the paper model unless stated.
 
 ### 13. Shape search on ratios
 - **Method:** 6-10 shape parameters, 60 runs, a Gaussian-process model with the grid spread as its noise, then the best candidate rerun at 1 mm.
-- **Why:** 10 % of drag is 28 ms. **Effort:** M. **Risk:** an optimiser exploits solver errors first, and round noses are exactly where this one is wrong. Only after ideas 1 and 2.
+- **Why:** 10 % of drag is 28 ms. **Effort:** M. **Risk:** an optimiser exploits solver errors first, and round noses are exactly where this one is wrong. Only after idea 1, with the best candidates rerun at 0.5 mm.
 
 ### 14. The same solver in the browser
 - **Method:** port the kernels to WebGPU for the site's wind tunnel, at 3-4 mm cells.
@@ -175,7 +207,7 @@ Effects are on car A with the paper model unless stated.
 - **Tuning the Smagorinsky constant.** 0 and 0.1 differ by about 3 % on the sphere, the cube and the block car, although the wedge's gain falls from 12 to 7 %. It is off by default, because the collision's own limiter already keeps the runs stable.
 - **D3Q19 to save time.** It would allow cells about 9 % smaller for the same run time, and it gives up the symmetry that round wakes need.
 - **More digits.** 32-bit against 16-bit storage moves drag by 1 % or less; the resolution error is up to tens of per cent.
-- **Fitting CdA to this solver, or correcting it with one factor.** The error is 3 % on a cube and 67 % on a round nose, so no single factor exists.
+- **Fitting CdA to this solver, or correcting it with one factor.** At 0.5-1 mm the error is 1-3 % on a cube and 19-33 % on a round nose, so no single factor exists.
 
 ## Sources
 
@@ -185,10 +217,13 @@ Opened and read for the number given:
 - Cube: figure in MIT OpenCourseWare 16.01, `f10drag_sp.pdf`, "Drag coefficient of various 3-dimensional bodies", Re 10⁴-10⁶. The figure says some values were taken on a tunnel floor.
 - Ahmed body at 261 mm: arXiv:2504.01231, table 1.
 - Hollow base: Lucas et al., *J. Fluid Mech.* (2017), abstract, Cambridge product 6A95D1EFD6CD876C850A6E22C0846D7C.
-- Walls, outlet and sphere correlations: Geier, Schönherr, Pasquali & Krafczyk, *Comput. Math. Appl.* 70 (2015) 507-547, doi:10.1016/j.camwa.2015.05.001.
+- Walls, outlet and the sphere correlations at Re 10 000 (their equations K.1 and K.9, evaluated here: 0.405 and 0.394): Geier, Schönherr, Pasquali & Krafczyk, *Comput. Math. Appl.* 70 (2015) 507-547, doi:10.1016/j.camwa.2015.05.001.
 - Cells needed for the drag crisis, limiter: Geier, Pasquali & Schönherr, part II, *J. Comput. Phys.* (2017), doi:10.1016/j.jcp.2017.07.004.
 - In-place streaming: Lehmann, *Computation* 10 (2022) 92, doi:10.3390/computation10060092. Half precision: Lehmann et al., arXiv:2112.08926.
-- Rolling against still wheel: abstract of SAE 2019-01-0647, saemobilus.sae.org.
+- Compact interpolation at the seams: Kutscher, Geier & Krafczyk, "Multiscale simulation of turbulent flow interacting with porous media", *Computers & Fluids* (2018), author copy at tu-braunschweig.de (SFB 880). The same scheme: Qi, Klimach & Roller, arXiv:1601.06984.
+- Relaxation rates of the third- and fourth-order cumulants: read in the open lbmpy code (commit 9645d493, file `fourth_order_correction.py`), which cites Geier, Pasquali & Schönherr (2017), part I, doi:10.1016/j.jcp.2017.05.040. All five formulas agree with the ones used here. The paper itself is not open and was not read.
+- Rolling against still wheel: abstracts of Diasinos, Barber & Doig, *J. Wind Eng. Ind. Aerodyn.* 146 (2015) 90-101 (digitalcommons.calpoly.edu/aero_fac/151) and of SAE 2019-01-0647.
+- Infinite drag of a cylinder rolling in true contact: Terrington, Thompson & Hourigan, *J. Fluid Mech.* 1010 (2025) A15, doi:10.1017/jfm.2025.329.
 - 2D tunnel: the website's own `docs/WIND-TUNNEL.md`.
 
-Used from memory, not opened: the relaxation rates of Geier, Pasquali & Schönherr (2017), part I, doi:10.1016/j.jcp.2017.05.040 (the vortex, channel and sphere checks above test them); Werner & Wengle (1993); the flat-plate thickness and friction laws.
+Used from memory, not opened: Werner & Wengle (1993); the flat-plate thickness and friction laws.

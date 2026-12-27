@@ -52,6 +52,7 @@ inline int3 direction(uint q) { return int3(int(q) / 9 - 1, int(q) / 3 % 3 - 1, 
 inline float weight(uint q) { return W1[q / 9] * W1[q / 3 % 3] * W1[q % 3]; }
 
 inline uint cell(uint3 p) { return (p.x * NY + p.y) * NZ + p.z; }
+inline uint3 place(uint n) { return uint3(n / (NY * NZ), n / NZ % NY, n % NZ); }
 
 inline uint3 shift(uint3 p, int3 c) {       // periodic; ghost layers hide the wrap at other faces
     return uint3(c.x > 0 ? (p.x + 1 == NX ? 0 : p.x + 1) : c.x < 0 ? (p.x == 0 ? NX - 1 : p.x - 1) : p.x,
@@ -108,80 +109,29 @@ inline void backward(thread float& a, thread float& b, thread float& c, float u,
 
 #define UNROLL _Pragma("clang loop unroll(full)")
 
-// A third-order cumulant relaxes at `rate`, and at nearly 1 once it is large against LIMITER.
-inline float limited(float cumulant, float rate) {
-    float size = abs(cumulant);
-    return cumulant * (1 - rate) * (1 - size / (size + LIMITER));
-}
-
-// Cumulant collision with the rates that make diffusion fourth-order accurate (Geier et al. 2017).
-// Those rates are between 0 and 1 only for omega > 1.75 (viscosity < 0.024); thicker fluid
-// relaxes every higher cumulant at 1.
-inline void collide(thread float* f, constant Params& p, float tau0) {
-    float4 state = moments(f);
-    float excess = state.w, rho = 1 + excess, inverse = 1 / rho;
-    float3 force(p.force[0], p.force[1], p.force[2]);
-    float3 u = state.xyz + 0.5f * force * inverse;
-
-    // f[9 i + 3 j + k] becomes the central moment of order (i, j, k), less its value at rest.
+// f[9 i + 3 j + k] becomes the central moment of order (i, j, k) about u, less its value at rest.
+inline void to_central(thread float* f, float3 u) {
     UNROLL for (uint y = 0; y < 3; y++)
         UNROLL for (uint z = 0; z < 3; z++) forward(f[y * 3 + z], f[9 + y * 3 + z], f[18 + y * 3 + z], u.x, W1[y] * W1[z]);
     UNROLL for (uint i = 0; i < 3; i++)
         UNROLL for (uint z = 0; z < 3; z++) forward(f[i * 9 + z], f[i * 9 + 3 + z], f[i * 9 + 6 + z], u.y, K1[i] * W1[z]);
     UNROLL for (uint i = 0; i < 3; i++)
         UNROLL for (uint j = 0; j < 3; j++) forward(f[i * 9 + j * 3], f[i * 9 + j * 3 + 1], f[i * 9 + j * 3 + 2], u.z, K1[i] * K1[j]);
+}
 
-    float xx = f[18], yy = f[6], zz = f[2], xy = f[12], xz = f[10], yz = f[4];
-    float trace = xx + yy + zz;
-    float3 deviator = float3(xx, yy, zz) - trace / 3;
-    float stress = sqrt(dot(deviator, deviator) + 2 * (xy * xy + xz * xz + yz * yz));
-    float o = 2 / (tau0 + sqrt(tau0 * tau0 + p.smagorinsky * stress * inverse)), oo = o * o;
-
-    // Second order: the bulk rate is 1; the velocity gradients cancel the cubic Galilean error.
-    float keep = 1 - o;
-    float dx = -0.5f * inverse * (o * (2 * xx - yy - zz) + trace - excess);
-    float dy = dx + 1.5f * o * inverse * (xx - yy), dz = dx + 1.5f * o * inverse * (xx - zz);
-    float ex = u.x * u.x * dx, ey = u.y * u.y * dy, ez = u.z * u.z * dz;
-    float a = keep * (xx - yy) - 3 * rho * (1 - 0.5f * o) * (ex - ey);
-    float b = keep * (xx - zz) - 3 * rho * (1 - 0.5f * o) * (ex - ez);
-    float t = excess - 1.5f * rho * (ex + ey + ez);
-    float diffusion = 2.0f / 3 * (1 / o - 0.5f), scale = 1 / (2 - 7 * o + 5 * oo);
-    bool thin = o > 1.75f;
-    float A = thin ? diffusion * (4 + 2 * o - 3 * oo) * scale * rho : 0;
-    float B = thin ? diffusion * (4 + 28 * o - 14 * oo) * scale * o : 0;
-    float cyz = B * yz, cxz = B * xz, cxy = B * xy;         // fourth-order cumulants after collision
-    xx = (a + b + t) / 3;
-    yy = xx - a;
-    zz = xx - b;
-    xy *= keep;
-    xz *= keep;
-    yz *= keep;
-
-    // Third order.
-    float plus = thin ? 8 * (o - 2) * (1 + 2 * o) / (7 * oo - 14 * o - 8) : 1;
-    float minus = thin ? 8 * (o - 2) * (4 * o - 7) / (56 - 50 * o + 9 * oo) : 1;
-    float mixed = thin ? 24 * (o - 2) * (3 * oo - 7 * o - 2) / (48 + 152 * o - 130 * oo + 29 * oo * o) : 1;
-    float xyz = limited(f[13], mixed);
-    float s = limited(f[21] + f[5], plus), d = limited(f[21] - f[5], minus);
-    float xxy = 0.5f * (s + d), yzz = 0.5f * (s - d);
-    s = limited(f[19] + f[7], plus), d = limited(f[19] - f[7], minus);
-    float xxz = 0.5f * (s + d), yyz = 0.5f * (s - d);
-    s = limited(f[15] + f[11], plus), d = limited(f[15] - f[11], minus);
-    float xyy = 0.5f * (s + d), xzz = 0.5f * (s - d);
-
-    // Back from cumulants to central moments; X, Y, Z are the full second moments.
-    float X = xx + 1.0f / 3, Y = yy + 1.0f / 3, Z = zz + 1.0f / 3;
-    float xxyz = (X * yz + 2 * xy * xz) * inverse + cyz;
-    float xyyz = (Y * xz + 2 * xy * yz) * inverse + cxz;
-    float xyzz = (Z * xy + 2 * xz * yz) * inverse + cxy;
-    float xxyy = (xx * yy + (xx + yy - excess / 3) / 3 + 2 * xy * xy) * inverse - A * (dx + dy);
-    float xxzz = (xx * zz + (xx + zz - excess / 3) / 3 + 2 * xz * xz) * inverse - A * (dx + dz);
-    float yyzz = (yy * zz + (yy + zz - excess / 3) / 3 + 2 * yz * yz) * inverse - A * (dy + dz);
-    f[0] = excess;
-    f[9] = 0.5f * force.x; f[3] = 0.5f * force.y; f[1] = 0.5f * force.z;
-    f[18] = xx; f[6] = yy; f[2] = zz; f[12] = xy; f[10] = xz; f[4] = yz;
-    f[13] = xyz;
-    f[21] = xxy; f[5] = yzz; f[19] = xxz; f[7] = yyz; f[15] = xyy; f[11] = xzz;
+// Populations from central moments up to order 3 and cumulants of order 4 in the same places;
+// the cumulants of order 5 and 6 are zero.
+inline void from_cumulants(thread float* f, float3 u) {
+    float excess = f[0], inverse = 1 / (1 + excess);
+    float xx = f[18], yy = f[6], zz = f[2], xy = f[12], xz = f[10], yz = f[4], xyz = f[13];
+    float xxy = f[21], yzz = f[5], xxz = f[19], yyz = f[7], xyy = f[15], xzz = f[11];
+    float X = xx + 1.0f / 3, Y = yy + 1.0f / 3, Z = zz + 1.0f / 3;      // the full second moments
+    float xxyz = (X * yz + 2 * xy * xz) * inverse + f[22];
+    float xyyz = (Y * xz + 2 * xy * yz) * inverse + f[16];
+    float xyzz = (Z * xy + 2 * xz * yz) * inverse + f[14];
+    float xxyy = (xx * yy + (xx + yy - excess / 3) / 3 + 2 * xy * xy) * inverse + f[24];
+    float xxzz = (xx * zz + (xx + zz - excess / 3) / 3 + 2 * xz * xz) * inverse + f[20];
+    float yyzz = (yy * zz + (yy + zz - excess / 3) / 3 + 2 * yz * yz) * inverse + f[8];
     f[24] = xxyy; f[20] = xxzz; f[8] = yyzz;
     f[22] = xxyz; f[16] = xyyz; f[14] = xyzz;
     f[17] = (Z * xyy + Y * xzz + 4 * yz * xyz + 2 * (xz * yyz + xy * yzz)) * inverse;
@@ -197,6 +147,71 @@ inline void collide(thread float* f, constant Params& p, float tau0) {
         UNROLL for (uint z = 0; z < 3; z++) backward(f[i * 9 + z], f[i * 9 + 3 + z], f[i * 9 + 6 + z], u.y, K1[i] * W1[z]);
     UNROLL for (uint y = 0; y < 3; y++)
         UNROLL for (uint z = 0; z < 3; z++) backward(f[y * 3 + z], f[9 + y * 3 + z], f[18 + y * 3 + z], u.x, W1[y] * W1[z]);
+}
+
+// A third-order cumulant relaxes at `rate`, and at nearly 1 once it is large against LIMITER.
+inline float limited(float cumulant, float rate) {
+    float size = abs(cumulant);
+    return cumulant * (1 - rate) * (1 - size / (size + LIMITER));
+}
+
+// Rates of the third-order cumulants: sums like xxy + yzz, their differences, and xyz.
+inline float3 third_rates(float o) {
+    if (o <= 1.75f) return float3(1);
+    float oo = o * o;
+    return float3(8 * (o - 2) * (1 + 2 * o) / (7 * oo - 14 * o - 8), 8 * (o - 2) * (4 * o - 7) / (56 - 50 * o + 9 * oo),
+                  24 * (o - 2) * (3 * oo - 7 * o - 2) / (48 + 152 * o - 130 * oo + 29 * oo * o));
+}
+
+inline float3 body_force(constant Params& p) { return float3(p.force[0], p.force[1], p.force[2]); }
+
+// Cumulant collision with the rates that make diffusion fourth-order accurate (Geier et al. 2017).
+// Those rates are between 0 and 1 only for omega > 1.75 (viscosity < 0.024); thicker fluid
+// relaxes every higher cumulant at 1.
+inline void collide(thread float* f, constant Params& p, float tau0) {
+    float4 state = moments(f);
+    float excess = state.w, rho = 1 + excess, inverse = 1 / rho;
+    float3 force = body_force(p), u = state.xyz + 0.5f * force * inverse;
+    to_central(f, u);
+
+    float xx = f[18], yy = f[6], zz = f[2], xy = f[12], xz = f[10], yz = f[4];
+    float trace = xx + yy + zz;
+    float3 deviator = float3(xx, yy, zz) - trace / 3;
+    float stress = sqrt(dot(deviator, deviator) + 2 * (xy * xy + xz * xz + yz * yz));
+    float o = 2 / (tau0 + sqrt(tau0 * tau0 + p.smagorinsky * stress * inverse)), oo = o * o;
+
+    // Second order: the bulk rate is 1; the velocity gradients cancel the cubic Galilean error.
+    float keep = 1 - o;
+    float dx = -0.5f * inverse * (o * (2 * xx - yy - zz) + trace - excess);
+    float dy = dx + 1.5f * o * inverse * (xx - yy), dz = dx + 1.5f * o * inverse * (xx - zz);
+    float ex = u.x * u.x * dx, ey = u.y * u.y * dy, ez = u.z * u.z * dz;
+    float a = keep * (xx - yy) - 3 * rho * (1 - 0.5f * o) * (ex - ey);
+    float b = keep * (xx - zz) - 3 * rho * (1 - 0.5f * o) * (ex - ez);
+    float t = excess - 1.5f * rho * (ex + ey + ez);
+    f[0] = excess;
+    f[9] = 0.5f * force.x; f[3] = 0.5f * force.y; f[1] = 0.5f * force.z;
+    f[18] = (a + b + t) / 3;
+    f[6] = f[18] - a;
+    f[2] = f[18] - b;
+    f[12] = keep * xy; f[10] = keep * xz; f[4] = keep * yz;
+
+    float3 rate = third_rates(o);
+    f[13] = limited(f[13], rate.z);
+    float s = limited(f[21] + f[5], rate.x), d = limited(f[21] - f[5], rate.y);
+    f[21] = 0.5f * (s + d); f[5] = 0.5f * (s - d);
+    s = limited(f[19] + f[7], rate.x), d = limited(f[19] - f[7], rate.y);
+    f[19] = 0.5f * (s + d); f[7] = 0.5f * (s - d);
+    s = limited(f[15] + f[11], rate.x), d = limited(f[15] - f[11], rate.y);
+    f[15] = 0.5f * (s + d); f[11] = 0.5f * (s - d);
+
+    // Fourth order: relaxed at 1 to a value that depends on the strain rate.
+    float diffusion = 2.0f / 3 * (1 / o - 0.5f), scale = 1 / (2 - 7 * o + 5 * oo);
+    bool thin = o > 1.75f;
+    float A = thin ? diffusion * (4 + 2 * o - 3 * oo) * scale * rho : 0;
+    float B = thin ? diffusion * (4 + 28 * o - 14 * oo) * scale * o : 0;
+    f[22] = B * yz; f[16] = B * xz; f[14] = B * xy;
+    f[24] = -A * (dx + dy); f[20] = -A * (dx + dz); f[8] = -A * (dy + dz);
+    from_cumulants(f, u);
 }
 
 // What comes back along the wall link q of cell n; `before` left the cell upstream one step earlier.
@@ -244,16 +259,13 @@ kernel void step(device real* a [[buffer(0)]], const device uchar* flags [[buffe
     }
 }
 
-// The same next to walls, over a list of cells. The cell also writes what each solid neighbour
-// sends back, in the place where that neighbour would have written it.
-kernel void step_near(device real* a [[buffer(0)]], const device uchar* flags [[buffer(1)]],
-                      constant Params& p [[buffer(2)]], constant Wall* walls [[buffer(3)]],
-                      const device char* distance [[buffer(11)]], const device uint* list [[buffer(12)]],
-                      uint i [[thread_position_in_grid]]) {
-    uint n = list[i];
-    uint3 at(n / (NY * NZ), n / NZ % NY, n % NZ);
-    float before[27], f[27];
-    for (uint q = 0; q < 27; q++) f[q] = before[q] = load(a, 26 - outgoing_slot(q), cell(q < 13 ? shift(at, -direction(q)) : at));
+// Collides cell n and sends its populations. It also writes what each solid neighbour sends back,
+// in the place where that neighbour would have written it. `f` holds what arrived.
+inline void collide_and_send(device real* a, const device uchar* flags, constant Params& p, constant Wall* walls,
+                             const device char* distance, uint n, thread float* f) {
+    uint3 at = place(n);
+    float before[27];
+    for (uint q = 0; q < 27; q++) before[q] = f[q];
     collide(f, p, relaxation(p, at.x));
     float4 air = moments(f);
     for (uint q = 0; q < 27; q++) {
@@ -263,6 +275,18 @@ kernel void step_near(device real* a [[buffer(0)]], const device uchar* flags [[
         if (flags[next] >= SOLID)
             store(a, 26 - outgoing_slot(q), kept, reflected(q, at, before[q], f, air, flags[next], n, next, walls, distance));
     }
+}
+
+// The same step next to walls, over a list of cells.
+kernel void step_near(device real* a [[buffer(0)]], const device uchar* flags [[buffer(1)]],
+                      constant Params& p [[buffer(2)]], constant Wall* walls [[buffer(3)]],
+                      const device char* distance [[buffer(11)]], const device uint* list [[buffer(12)]],
+                      uint i [[thread_position_in_grid]]) {
+    uint n = list[i];
+    uint3 at = place(n);
+    float f[27];
+    for (uint q = 0; q < 27; q++) f[q] = load(a, 26 - outgoing_slot(q), cell(q < 13 ? shift(at, -direction(q)) : at));
+    collide_and_send(a, flags, p, walls, distance, n, f);
 }
 
 // The populations that left cell `at` in the step just taken.
@@ -361,7 +385,105 @@ kernel void observe(const device real* a [[buffer(0)]], const device uchar* flag
     float4 m(0);
     if (flags[cell(at)] <= NEAR_WALL) {
         m = departed_moments(a, at);
-        m.xyz -= 0.5f * float3(p.force[0], p.force[1], p.force[2]) / (1 + m.w);
+        m.xyz -= 0.5f * body_force(p) / (1 + m.w);
     }
     out[(gid.z * size.y + gid.y) * size.x + gid.x] = m;
+}
+
+// --- Seams between a grid and one with half its cell and time step (nested.py) ------------------
+
+struct Note {           // what a cell passes on: its state and the strain rates its stresses carry
+    float excess;
+    float u[3];
+    float shear[3];     // dv/dx + du/dy, dw/dx + du/dz, dw/dy + dv/dz per cell
+    float stretch[3];   // du/dx, dv/dy, dw/dz less a third of their sum
+    float third[7];     // third-order cumulants, in the order of THIRD
+};
+
+constant uint THIRD[7] = {13, 21, 5, 19, 7, 15, 11};
+
+struct Seam {
+    uint target;        // the cell to fill
+    uint notes[8];      // the corners of the cube round it: x is high for 4-7, y for 2, 3, 6, 7, z for odd
+    float offset[3];    // from the middle of the cube, in cells of the source grid
+};
+
+kernel void seam_read(const device real* a [[buffer(0)]], constant Params& p [[buffer(2)]],
+                      const device uint* list [[buffer(14)]], device Note* notes [[buffer(15)]],
+                      uint i [[thread_position_in_grid]]) {
+    uint3 at = place(list[i]);
+    float f[27];
+    for (uint q = 0; q < 27; q++) f[q] = departed(a, q, at);
+    float4 m = moments(f);
+    float rho = 1 + m.w, o = 1 / p.tau;
+    float3 u = m.xyz - 0.5f * body_force(p) / rho;
+    to_central(f, u);
+    // These stresses have been relaxed: C* = (1 - omega) C, and C = -rho strain / (3 omega).
+    float strain = 3 * o / ((o - 1) * rho);
+    float a_ = f[18] - f[6], b_ = f[18] - f[2];
+    float3 d(0);
+    for (uint turn = 0; turn < 2; turn++) {     // the second turn takes off the Galilean term
+        float3 e = 3 * rho * (1 - 0.5f * o) * u * u * d;
+        float xy = 0.5f * strain * (a_ + e.x - e.y), xz = 0.5f * strain * (b_ + e.x - e.z);
+        d = float3(xy + xz, xz - 2 * xy, xy - 2 * xz) / 3;
+    }
+    device Note& note = notes[i];
+    note.excess = m.w;
+    note.shear[0] = strain * f[12]; note.shear[1] = strain * f[10]; note.shear[2] = strain * f[4];
+    for (uint k = 0; k < 3; k++) { note.u[k] = u[k]; note.stretch[k] = d[k]; }
+    for (uint k = 0; k < 7; k++) note.third[k] = f[THIRD[k]];
+}
+
+// Compact quadratic interpolation (Kutscher, Geier & Krafczyk 2018, equations 79 to 103): eight
+// velocities fix the trilinear part, and differences of the strain rates fix the squares.
+// The target starts from the interpolated state before collision, with higher cumulants zero.
+kernel void seam_write(device real* a [[buffer(0)]], const device uchar* flags [[buffer(1)]],
+                       constant Params& p [[buffer(2)]], constant Wall* walls [[buffer(3)]],
+                       const device char* distance [[buffer(11)]], const device Seam* seams [[buffer(14)]],
+                       const device Note* notes [[buffer(15)]], constant float& cells [[buffer(16)]],
+                       uint i [[thread_position_in_grid]]) {
+    const device Seam& seam = seams[i];
+    float3 at(seam.offset[0], seam.offset[1], seam.offset[2]);
+    float excess = 0, f[27];
+    for (uint q = 0; q < 27; q++) f[q] = 0;
+    float3 mean(0), gx(0), gy(0), gz(0), xy(0), xz(0), yz(0), xyz(0);   // coefficients of u, v, w
+    float3 shear_x(0), shear_y(0), shear_z(0), stretch(0);              // differences across the cube
+    for (uint k = 0; k < 8; k++) {
+        const device Note& note = notes[seam.notes[k]];
+        float3 s(k & 4 ? 1 : -1, k & 2 ? 1 : -1, k & 1 ? 1 : -1);
+        float3 u(note.u[0], note.u[1], note.u[2]), shear(note.shear[0], note.shear[1], note.shear[2]);
+        float3 own(note.stretch[0], note.stretch[1], note.stretch[2]), weight = 0.5f + s * at;
+        float part = weight.x * weight.y * weight.z;
+        excess += part * note.excess;
+        for (uint j = 0; j < 7; j++) f[THIRD[j]] += part * cells * cells * note.third[j];
+        mean += u / 8;
+        gx += s.x * u / 4; gy += s.y * u / 4; gz += s.z * u / 4;
+        xy += s.x * s.y * u / 2; xz += s.x * s.z * u / 2; yz += s.y * s.z * u / 2;
+        xyz += s.x * s.y * s.z * u;
+        shear_x += s.x * shear / 4; shear_y += s.y * shear / 4; shear_z += s.z * shear / 4;
+        stretch += s * own / 4;
+    }
+    float3 xx = 0.5f * float3(stretch.x, shear_x.x - xy.x, shear_x.y - xz.x);
+    float3 yy = 0.5f * float3(shear_y.x - xy.y, stretch.y, shear_y.z - yz.y);
+    float3 zz = 0.5f * float3(shear_z.y - xz.z, shear_z.z - yz.z, stretch.z);
+    float x = at.x, y = at.y, z = at.z;
+    float3 u = mean - (xx + yy + zz) / 4 + x * gx + y * gy + z * gz + x * y * xy + x * z * xz + y * z * yz
+               + x * x * xx + y * y * yy + z * z * zz + x * y * z * xyz;
+    float3 along_x = gx + y * xy + z * xz + 2 * x * xx + y * z * xyz;
+    float3 along_y = gy + x * xy + z * yz + 2 * y * yy + x * z * xyz;
+    float3 along_z = gz + x * xz + y * yz + 2 * z * zz + x * y * xyz;
+
+    float stress = -(1 + excess) * p.tau / 3 * cells;       // C = -rho strain / (3 omega)
+    float third = (along_x.x + along_y.y + along_z.z) / 3;
+    float3 force = body_force(p);
+    f[0] = excess;
+    f[9] = -0.5f * force.x; f[3] = -0.5f * force.y; f[1] = -0.5f * force.z;
+    f[18] = excess / 3 + 2 * stress * (along_x.x - third);
+    f[6] = excess / 3 + 2 * stress * (along_y.y - third);
+    f[2] = excess / 3 + 2 * stress * (along_z.z - third);
+    f[12] = stress * (along_x.y + along_y.x);
+    f[10] = stress * (along_x.z + along_z.x);
+    f[4] = stress * (along_y.z + along_z.y);
+    from_cumulants(f, u);
+    collide_and_send(a, flags, p, walls, distance, seam.target, f);
 }
