@@ -271,7 +271,7 @@ def balanced(tunnel, reading, unit, most=0.02):
         return "balance: no section behind the body is free of finer grids"
     found = [balance(tunnel, reading, front, x) for x in behind[:: max(1, len(behind) // 3)][:4]]
     off = np.array([air / links - 1 for air, links, *_ in found])
-    faces = sum(level.faces["count"] for level in tunnel.lattice.levels[1:])
+    faces = sum(level.faces["count"] + level.faces["walled"] for level in tunnel.lattice.levels[1:])
     line = (f"balance: drag from the air's momentum {np.mean([f[0] for f in found]) / unit:.4f}, from the links {reading.drag_area / unit:.4f} "
             f"({off.min():+.1%} to {off.max():+.1%} at {len(found)} sections; floor {found[0][2] / unit:.4f}, kept by the air {found[0][3] / unit:+.4f}, "
             f"mass {found[0][4]:+.1e}; {faces} seam faces repaid)")

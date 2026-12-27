@@ -26,6 +26,7 @@ import json
 
 import numpy as np
 from scipy.ndimage import distance_transform_edt
+from scipy.sparse import coo_matrix, diags_array, hstack
 from scipy.spatial import cKDTree
 
 from . import surface
@@ -40,6 +41,13 @@ FIELDS = 11             # density excess, velocity, and the products ee, uu, vv,
 CONSTANTS = {"odd": 3, "axis": 4, "upper": 5, "outlet": 6, "tally": 8, "weigh": 9, "sponge": 10, "single": 11, "calm": 12, "yield": 13}
 CUBE = np.array([(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)])
 AROUND = np.array([(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1)])
+WAYS = [(a, b, i, j, 1.0 if not (a or b) else 0.5 if not (a and b) else 1 / 3 if i == j else 1 / 6)
+        for a in (-1, 0, 1) for b in (-1, 0, 1) for i in range(2 if a else 1) for j in range(2 if b else 1)]       # through a face of a seam: see sparse.metal
+WALL_FACE = np.dtype([(n, np.uint32) for n in ("inside", "way", "real", "account")])
+FILL = np.dtype([("cell", np.uint32), ("seat", np.uint32), ("fill", np.float32, 4), ("fixed", np.float32, 4)])
+WALLED = np.dtype([("inside", np.int64), ("way", int), ("real", np.uint32), ("depth", int), ("paid", np.int64), ("body", bool), ("still", float, 4), ("moving", float, 4)])
+RECEIVER = np.dtype([("cell", np.uint32), ("first", np.uint32), ("count", np.uint32), ("cut", np.uint32), ("solve", np.float32, 10)])
+SPREAD = 6              # rounds of averaging between neighbours of what is owed at a wall: some two and a half coarse cells
 BATCH = 16_384          # blocks at a time where they are unfolded on the processor
 
 
@@ -73,6 +81,26 @@ def _zeros(count, dtype=np.float32):
 
 def _view(buffer, dtype=np.float32):
     return np.frombuffer(buffer.contents().as_buffer(buffer.length()), dtype)
+
+
+def _even(c, excess, u):
+    """Equilibrium of the population along c, less its weight, for air with one density excess and velocities (n, 3): as in kernels.metal."""
+    a = 1.5 * u * u
+    g = np.where(np.asarray(c) == 0, -a, 3 * np.asarray(c) * u + 2 * a)
+    return np.array([2 / 3, 1 / 6])[np.abs(c)].prod() * ((1 + excess) * np.prod(1 + g, axis=1) - 1)
+
+
+def _shares(cut):
+    """For cells whose links `cut` (a bit each) end in walls: how to turn momentum (3) and mass that are due into what each free link
+    gets, as the upper half of a matrix, and whether the free links are enough for that."""
+    masks, seat = np.unique(cut, return_inverse=True)
+    free = (masks[:, None] >> np.arange(27, dtype=np.uint32) & 1) == 0
+    weight = np.array([2 / 3, 1 / 6])[np.abs(DIRECTIONS)].prod(axis=1)
+    ways = np.column_stack([DIRECTIONS, np.ones(27)])
+    sums = np.einsum("nq,qi,qj->nij", free * weight, ways, ways)
+    good = np.linalg.eigvalsh(sums)[:, 0] > 0.03
+    solve = np.linalg.inv(np.where(good[:, None, None], sums, np.eye(4)))
+    return solve[(slice(None), *np.triu_indices(4))][seat], good[seat]
 
 
 def _shifted(mask, axis, by, periodic, road, beyond=False):
@@ -224,7 +252,6 @@ class SparseLattice:
         level.fluid_cells = int((flags < GHOST).sum())
         level.usable = (flags < GHOST).ravel()          # may feed a seam: neither solid nor refilled itself
         level.usable_air = level.usable.copy()          # may be looked at
-        level.usable[level.wall_index[level.wall_thin]] = False
 
     @staticmethod
     def _gather(dense, low, period):
@@ -320,7 +347,7 @@ class SparseLattice:
         flat = flags.ravel()
         flat[where[flat[where] == 0]] = 1
         level.near, level.near_count = _buffer(near), len(near)
-        level.links = _buffer(_packed(share, part, normal))
+        level.links, level.gone = _buffer(_packed(share, part, normal)), _zeros(len(share))
         level.skins = _buffer(np.concatenate([towards, distance[:, None]], axis=1).astype(np.float32))
         level.wall_index, level.wall_part, level.wall_thin = where, owner, thin
         level.wall_foot = level.cells(where) + 0.5 - distance[:, None] * towards if len(where) else np.zeros((0, 3))
@@ -362,7 +389,8 @@ class SparseLattice:
         for held in (inner.usable, inner.usable_air):               # stale until it is refilled; the outer grid has air there
             held[targets[targets >= 0]] = False
         self._share_walls(outer, inner)
-        inner.refill = self._seam(outer, inner, corners - 1, targets)
+        grids = [self._links_of(level) for level in (outer, inner)]
+        inner.refill = self._seam(outer, inner, corners - 1, targets, grids[1])
 
         covered, start = self._covered(inner)
         cells = np.argwhere(self._beside_open(covered, start)) + start
@@ -372,77 +400,204 @@ class SparseLattice:
         cells, index = cells[good], index[good]
         patches = np.full((len(cells), 8), -1, np.int64)
         patches[:, 0] = index
-        inner.give = self._seam(inner, outer, 2 * cells, patches)
+        inner.give = self._seam(inner, outer, 2 * cells, patches, grids[1])
         outer.usable[index] = True
-        inner.faces = self._seam_faces(outer, inner, cells, covered, start)
+        inner.faces = self._seam_faces(grids, covered, start)
 
-    def _seam_faces(self, outer, inner, ring, covered, start):
-        """The coarse faces between covered cells and those that the outer grid steps itself, away from walls other than the road.
+    def _seam_faces(self, grids, covered, start):
+        """Accounts of what crosses the coarse faces between covered cells and those that the outer grid steps itself.
 
-        At the road nothing is missing: its echo lies where the population of a neighbour below would lie.
+        `table` holds the faces without a wall near them, one account each, which is paid to the cell beyond. Near a wall every
+        face of either grid has its own account (`fine`, `coarse`), because a thin wall may stand between them, and each is
+        paid to a cell on its own side. `fills` keeps still air still there, see sparse.metal.
         """
-        plain = []
-        for level in (outer, inner):
-            air = _view(level.flags, np.uint8) == 0
-            air[level.wall_index[(level.wall_part == ROAD) & (_view(level.flags, np.uint8)[level.wall_index] == 1)]] = True
-            if self.road is not None:
-                under = np.flatnonzero(level.blocks[:, 2] == 0)
-                air[(under[:, None] * CELLS + np.arange(64) * 8).ravel()] = True
-            plain.append(np.append(air, False))
-        hidden = np.append(_view(outer.flags, np.uint8) == GHOST, False)            # the ring: covered, and filled from the fine grid
+        (outer, *_), (inner, *_) = grids
         around = np.array([(0, b, c) for b in (-1, 0, 1) for c in (-1, 0, 1)])
-        rows = []
+        corner = np.array([(0, b, c) for b in (0, 1) for c in (0, 1)])
+        ring = np.argwhere(self._beside_open(covered, start)) + start
+        plain, walled = [], []
         for way in range(6):
             axis, sign = way % 3, 1 if way < 3 else -1
             e, turn = np.eye(3, dtype=int)[axis] * sign, (np.arange(3) + axis) % 3
-            aside = np.empty_like(around)
+            aside, four = np.empty_like(around), np.empty_like(corner)
             aside[:, turn] = around
-            beyond = ring + e
-            place = np.where(self.periodic, (beyond - start) % covered.shape, beyond - start)
-            within = ((place >= 0) & (place < covered.shape)).all(axis=1)
-            open_ = ~within
-            open_[within] = ~covered[tuple(place[within].T)]
-            good = open_ & plain[0][outer.locate(beyond)]
-            for side in (ring, beyond):                     # every cell whose links pass near the face must be air without walls
-                index = outer.locate((side[:, None] + aside).reshape(-1, 3))
-                good &= (plain[0][index] | hidden[index]).reshape(-1, 9).all(axis=1)
-            cells = ring[good]
-            corner = np.array([(0, b, c) for b in (0, 1) for c in (0, 1)])
-            corner[:, 0] = 1 if sign > 0 else 0
-            four = np.empty_like(corner)
-            four[:, turn] = corner
-            fine = 2 * cells[:, None] + four
-            index = inner.locate((fine[:, :, None, None] + np.stack([aside, aside + e])[None, None]).reshape(-1, 3))
-            clear = plain[1][index].reshape(len(cells), 4 * 2 * 9).all(axis=1)
-            cells, fine = cells[clear], fine[clear]
-            rows.append(np.column_stack([outer.locate(cells), np.full(len(cells), way), inner.locate(fine.reshape(-1, 3)).reshape(-1, 4), outer.locate(cells + e)]))
-        rows = np.concatenate(rows).astype(np.uint32)
-        cells, seat = np.unique(rows[:, 6], return_inverse=True)
-        order = np.argsort(seat, kind="stable")
-        rank = np.arange(len(order)) - np.searchsorted(seat[order], seat[order])
-        beside = np.zeros((len(cells), 8), np.uint32)
-        beside[:, 0], beside[:, 1] = cells, np.bincount(seat, minlength=len(cells)) if len(cells) else 0
-        beside[seat[order], 2 + rank] = order
-        return {"table": _buffer(rows[:, :6]), "count": len(rows), "beside": _buffer(beside), "cells": len(cells), "rows": rows,
-                "pool": _zeros(4 * len(rows)), "owed": _zeros(4 * len(rows))}
+            four[:, turn] = corner + [int(sign > 0), 0, 0]
+            inside = ring[~self._holds(covered, start, ring + e)]
+            fine, both = 2 * inside[:, None] + four, np.stack([aside, aside + e])
+            at = outer.locate((inside[:, None, None] + both).reshape(-1, 3)), inner.locate((fine[:, :, None, None] + both).reshape(-1, 3))
+            free = np.ones(len(inside), bool)
+            for (level, air, cut), index, near in zip(grids, at, (18, 72)):
+                free &= (air[index] & (cut[index] == 0)).reshape(len(inside), near).all(axis=1)
+            rows = np.column_stack([outer.locate(inside), np.full(len(inside), way), inner.locate(fine.reshape(-1, 3)).reshape(-1, 4)])
+            plain.append((rows[free], outer.locate(inside[free] + e)))
+            for k in (0, 1):
+                cells = fine[~free].reshape(-1, 3) if k else inside[~free]
+                beyond = np.repeat(inside[~free] + e, 4 if k else 1, axis=0)
+                if len(cells):
+                    walled.append(self._walled_faces(grids, k, covered, start, cells, beyond, way, turn))
+        table = np.concatenate([p[0] for p in plain]).astype(np.uint32)
+        walled = np.concatenate(walled) if walled else np.zeros(0, WALLED)
+        unpaid, walled = int((walled["paid"] < 0).sum()), walled[walled["paid"] >= 0]
+        walled = walled[np.argsort(walled["depth"], kind="stable")]
+        # At a wall the cell that is paid adds what the open links of its accounts would lack in even air.
+        cells, seat = np.unique(walled["paid"], return_inverse=True)
+        even = np.zeros((2, len(cells), 4))
+        for held, name in zip(even, ("still", "moving")):
+            np.add.at(held, seat, walled[name] * np.where(walled["depth"] == 0, -1.0, 0.25)[:, None])
+        held = np.full(outer.count * CELLS + 1, -1)
+        held[outer.wall_index] = np.arange(outer.near_count)
+        fills = np.zeros(len(cells), FILL)
+        fills["cell"], fills["seat"], fills["fill"], fills["fixed"] = cells, np.where(held[cells] >= 0, held[cells], NONE), -even[0], even[1]
+        seats, treads = self._charged(outer, cells, held[cells], np.bincount(seat, walled["body"], len(cells)) > 0)
+        paid = np.concatenate([np.concatenate([p[1] for p in plain]), walled["paid"], cells])
+        everyone, seat = np.unique(paid, return_inverse=True)
+        given = np.zeros(len(everyone), RECEIVER)
+        given["cell"], given["cut"] = everyone, grids[0][2][everyone]
+        given["solve"] = _shares(given["cut"])[0]
+        share = self._spread(outer, everyone, given["cut"], seat, len(table))
+        given["first"], given["count"] = share.indptr[:-1], np.diff(share.indptr)
+        lists = {}
+        for k, name in enumerate(("coarse", "fine")):
+            on = np.flatnonzero(walled["depth"] == k)
+            faces = np.zeros(len(on), WALL_FACE)
+            for word in ("inside", "way", "real"):
+                faces[word] = walled[word][on]
+            faces["account"] = len(table) + on
+            lists[name], lists[name + " count"] = _buffer(faces), len(faces)
+        return {"table": _buffer(table), "count": len(table), **lists, "walled": len(walled), "fills": _buffer(fills), "filled": len(fills),
+                "cells": _buffer(given), "receivers": len(given), "whose": _buffer(share.indices.astype(np.uint32)), "shares": _buffer(share.data.astype(np.float32)),
+                "owing": len(paid), "pool": _zeros(4 * len(paid)), "owed": _zeros(4 * len(paid)), "booked": _zeros(4 * len(fills)),
+                "seats": seats, "treads": treads, "unpaid": unpaid}
+
+    @staticmethod
+    def _links_of(level):
+        """(the level, whether each of its cells is air, which of the cell's links a wall cuts); the last of each is for no cell."""
+        cut = np.zeros(level.count * CELLS + 1, np.uint32)
+        cut[level.wall_index] = _view(level.near, np.uint32)[1:4 * level.near_count:4]
+        return level, np.append(_view(level.flags, np.uint8)[:-CELLS] < SOLID, False), cut
+
+    def _charged(self, outer, cells, own, body):
+        """(the wall that each fill is charged to, whether that is the road's share in a cell of a body): the road where only links into
+        the road are missing, or else the nearest wall of a body."""
+        part, places = np.append(outer.wall_part, -1), outer.cells(cells) + 0.5
+        treads, seats = ~body & (own >= 0) & (part[own] != ROAD) & (part[own] >= 0), own.copy()
+        open_ = _view(outer.flags, np.uint8)[outer.wall_index] < GHOST
+        for kind, wanted in ((body, outer.wall_part != ROAD), (~body & ~treads, outer.wall_part == ROAD)):
+            seek, free = np.flatnonzero(kind & ~np.append(wanted, False)[own]), np.flatnonzero(wanted & open_)
+            seats[seek] = free[cKDTree(outer.wall_foot[free]).query(places[seek])[1]] if len(free) and len(seek) else -1
+        return seats, treads
+
+    def _walled_faces(self, grids, k, covered, start, inside, beyond, way, turn):
+        """The accounts of faces near walls on the outer (k = 0) or inner grid: the faces of the cells `inside` towards `way`.
+
+        `beyond` is the coarse cell on the other side. `still` is what the open links would carry in air at rest with a density
+        excess of one, and `moving` what the others would carry in air that goes with the wall that cuts them.
+        """
+        (level, air, cut), outer = grids[k], grids[0][0]
+        e, s, t = np.zeros((3, 3), int)
+        e[way % 3], s[turn[1]], t[turn[2]] = 1 if way < 3 else -1, 1, 1
+        out = np.zeros(len(inside), WALLED)
+        out["inside"], out["way"], out["depth"], out["paid"] = level.locate(inside), way, k, -1
+        towards, found = np.zeros_like(inside), np.full(len(inside), 9)
+        road = np.asarray(self.road if self.road is not None else (0, 0, 0), float)[None]
+        for number, (a, b, before, after, part) in enumerate(WAYS):
+            c = e + a * s + b * t
+            q = 13 + 9 * c[0] + 3 * c[1] + c[2]
+            one = inside - before * a * s - after * b * t
+            first, last = level.locate(one), level.locate(one + c)
+            good = air[first] & air[last] & (cut[first] >> np.uint32(q) & 1 == 0) & (cut[last] >> np.uint32(26 - q) & 1 == 0)
+            out["real"] |= good.astype(np.uint32) << np.uint32(number)
+            better = good & (abs(a) + abs(b) < found)
+            towards[better], found[better] = (one + c)[better], abs(a) + abs(b)
+            under = (np.minimum(one[:, 2], one[:, 2] + c[2]) < 0) & (self.road is not None)
+            out["body"] |= ~good & ~under
+            for name, on, u, excess in (("still", good, road * 0, 1), ("moving", ~good & under, road, 0)):
+                there, back = _even(c, excess, u), _even(-c, excess, u)
+                out[name] += part * on[:, None] * np.column_stack([(there + back)[:, None] * c, there - back])
+        out, towards, beyond = (v[out["real"] > 0] for v in (out, towards, beyond))         # nothing crosses behind a wall
+        flags = np.append(_view(outer.flags, np.uint8)[:-CELLS], SOLID)
+        for move in AROUND[np.argsort((AROUND ** 2).sum(axis=1), kind="stable")]:
+            left = np.flatnonzero(out["paid"] < 0)
+            cells = beyond[left] + move
+            index = outer.locate(cells)
+            good = (flags[index] < GHOST) & ~self._holds(covered, start, cells)
+            good[good] = _shares(grids[0][2][index[good]])[1]
+            left, cells, index = left[good], cells[good], index[good]
+            good = self._same_side(grids[k], towards[left], cells, k)
+            out["paid"][left[good]] = index[good]
+        return out
+
+    def _same_side(self, grid, start, coarse, k):
+        """Whether the straight way from these cells to the middle of the coarse cells meets no wall, link by link."""
+        level, air, cut = grid
+        goal = np.clip(start, 2 * coarse, 2 * coarse + 1) if k else coarse
+        at, free = start.copy(), air[level.locate(start)]
+        while (step := np.sign(goal - at)).any():
+            free &= self._joined(grid, at, step)[0]
+            at += step
+        if k:                                                           # the middle is half a link further on
+            whole, share = self._joined(grid, at, 2 * (2 * coarse - at) + 1)
+            free &= whole | (share >= 0.5)
+        return free
+
+    def _joined(self, grid, at, step):
+        """(whether the links from the cells `at` along `step` end in air without a wall, how much of each lies before the wall)."""
+        level, air, cut = grid
+        first, last = level.locate(at), level.locate(at + step)
+        q = 13 + step @ np.array([9, 3, 1])
+        mine = (cut[first] >> q.astype(np.uint32) & 1) == 1
+        whole = air[first] & air[last] & ~mine & ((cut[last] >> (26 - q).astype(np.uint32) & 1) == 0) | (q == 13)
+        share = np.where(air[first] & ~mine, 1.0, 0.0)
+        on = np.flatnonzero(air[first] & mine)
+        if len(on):
+            seat = level.wall_sort[np.searchsorted(level.wall_index[level.wall_sort], first[on])]
+            before = np.bitwise_count(cut[first[on]] & ((np.uint32(1) << q[on].astype(np.uint32)) - np.uint32(1)))
+            share[on] = (_view(level.links, np.uint32)[2 * (_view(level.near, np.uint32)[4 * seat + 2].astype(np.int64) + before)] & 0xFFFF) / 65536
+        return whole, share
+
+    def _spread(self, outer, cells, cut, seat, plain):
+        """Which share of what each face is owed each of the paid cells gets, [cell, face].
+
+        A face without walls pays the cell beyond it. At a wall the staircase of the cells makes the faces' accounts jump
+        from one to the next, though their sum is right. So there the due is shared with the cells of the seam round about, by
+        averaging along links that no wall cuts. Every average is as large one way as the other, so the sum stays.
+        """
+        count, places, links = len(cells), outer.cells(cells), [np.zeros((0, 2), np.int64)]
+        for q in range(14, 27):
+            beside = outer.locate(places + DIRECTIONS[q])
+            there = np.minimum(np.searchsorted(cells, beside), count - 1)
+            on = np.flatnonzero((cells[there] == beside) & (cut >> np.uint32(q) & 1 == 0)) if count else np.zeros(0, int)
+            links.append(np.column_stack([on, there[on]]))
+        a, b = np.concatenate(links).T
+        degree = np.bincount(np.concatenate([a, b]), minlength=count)
+        flow = 1 / (1 + np.maximum(degree[a], degree[b]))
+        mix = coo_matrix((np.concatenate([flow, flow]), (np.concatenate([a, b]), np.concatenate([b, a]))), (count, count)).tocsr()
+        mix = mix + diags_array(1 - np.asarray(mix.sum(axis=1)).ravel())
+        faces = np.arange(len(seat))
+        whole = coo_matrix((np.ones(len(seat)), (seat, faces)), (count, len(seat))).tocsc()
+        walled = whole[:, plain:]
+        for _ in range(SPREAD):
+            walled = mix @ walled
+        return hstack([whole[:, :plain], walled]).tocsr()
+
+    def _holds(self, mask, start, cells):
+        """mask at these cells, False outside."""
+        place = np.where(self.periodic, (cells - start) % mask.shape, cells - start)
+        within = ((place >= 0) & (place < mask.shape)).all(axis=1)
+        found = np.zeros(len(cells), bool)
+        found[within] = mask[tuple(place[within].T)]
+        return found
 
     def _share_walls(self, outer, inner):
-        """Where both grids stand at a wall, each force and area is counted once: by the inner one in the clusters that are its own.
+        """Where both grids stand at a wall, each force and area is counted once: by the inner one in the coarse cells that are covered.
 
-        A coarse cell is made of eighths of its 8 clusters, so at the seam it counts only the eighths that are left.
+        That is the border that the air is handed over at. Any other leaves a force in nobody's account.
         """
-        deep, _, low = self._clusters(inner)
-        taken = np.zeros(outer.near_count, np.int64)
-        for corner in CUBE:
-            place = outer.cells(outer.wall_index) + corner - low
-            place = np.where(self.periodic, place % deep.shape, place)
-            inside = ((place >= 0) & (place < deep.shape)).all(axis=1)
-            taken[inside] += deep[tuple(place[inside].T)]
-        for level, eighths in ((outer, taken), (inner, np.where(inner.usable_air[inner.wall_index], 0, 8))):
-            if level.near_count:
-                near = _view(level.near, np.uint32).reshape(-1, 4)
-                near[:level.near_count, 3] += (eighths * EIGHTH).astype(np.uint32)
-                level.wall_area *= 1 - eighths / 8
+        if inner.near_count:
+            covered, start = self._covered(inner)
+            foreign = np.where(self._holds(covered, start, inner.cells(inner.wall_index) // 2), 0, 8)
+            _view(inner.near, np.uint32).reshape(-1, 4)[:inner.near_count, 3] += (foreign * EIGHTH).astype(np.uint32)
+            inner.wall_area *= 1 - foreign / 8
 
     def _beside_open(self, covered, start):
         """Covered cells with a neighbour that is not."""
@@ -453,38 +608,62 @@ class SparseLattice:
             open_ = open_ | up | down
         return covered & open_
 
-    def _seam(self, source, target, first, targets):
-        """Lists for filling the targets from the cubes whose lowest cells are `first`, moved off walls where needed."""
-        offset = np.zeros((len(first), 3), np.int64)
+    def _seam(self, source, target, first, targets, grid):
+        """Lists for filling the targets from the cubes whose lowest cells are `first`, moved off walls where needed.
+
+        Near a wall each target is looked at by itself: all of its cube must lie on its own side, seen on the inner `grid`.
+        """
+        usable, thin = np.append(source.usable, False), np.zeros(source.count * CELLS + 1, bool)
+        thin[source.wall_index[source.wall_thin]] = True
         index = source.locate((first[:, None] + CUBE).reshape(-1, 3)).reshape(-1, 8)
-        usable = np.append(source.usable, False)
-        bad = np.flatnonzero(~usable[index].all(axis=1))
-        moves = AROUND.copy()                                          # one cell beyond the cube; further would be a guess
-        for move in moves[np.argsort((moves ** 2).sum(axis=1), kind="stable")][1:]:
-            if not len(bad):
-                break
-            moved = source.locate((first[bad][:, None] + move + CUBE).reshape(-1, 3)).reshape(-1, 8)
-            good = usable[moved].all(axis=1)
-            index[bad[good]], offset[bad[good]] = moved[good], move
-            bad = bad[~good]
-        self.cramped += len(bad)
-        if len(bad):                                                    # a corner too tight for a cube of air: take the nearest cell as it is
-            if len(bad) > 0.03 * len(first) + 10:
-                raise ValueError(f"{len(bad)} of {len(first)} places of a seam between levels {source.depth} and {target.depth} have no air beside them.")
+        easy = (usable[index] & ~thin[index]).all(axis=1)
+        rows = [(np.flatnonzero(easy), index[easy], np.zeros((easy.sum(), 3), int), targets[easy])]
+        patch, place = np.nonzero((targets >= 0) & ~easy[:, None])
+        filled, moved, taken = target.cells(targets[patch, place]), np.zeros((len(patch), 3), int), np.full((len(patch), 8), -1, np.int64)
+        left = np.arange(len(patch))
+        for move in AROUND[np.argsort((AROUND ** 2).sum(axis=1), kind="stable")]:          # one cell beyond the cube; further would be a guess
+            cubes = first[patch[left]][:, None] + move + CUBE
+            found = source.locate(cubes.reshape(-1, 3)).reshape(-1, 8)
+            good = usable[found].all(axis=1)
+            good[good] = self._one_side(grid, target, filled[left[good]], cubes[good])
+            taken[left[good]], moved[left[good]] = found[good], move
+            left = left[~good]
+        self.cramped += len(left)
+        if len(left):                                                   # too tight for a cube of air: take the nearest cell on this side as it is
+            if len(left) > 0.03 * (targets >= 0).sum() + 10:
+                raise ValueError(f"{len(left)} of {(targets >= 0).sum()} places of a seam between levels {source.depth} and {target.depth} have no air beside them.")
             air = np.flatnonzero(source.usable)
-            index[bad] = air[cKDTree(source.cells(air)).query(first[bad] + 0.5)[1]][:, None]
-            offset[bad] = 0
+            middle = (filled[left] + 0.5) * 2.0 ** (source.depth - target.depth)
+            near = air[cKDTree(source.cells(air) + 0.5).query(middle, k=min(12, len(air)))[1].reshape(len(left), -1)]
+            fits = np.stack([self._one_side(grid, target, filled[left], np.repeat(source.cells(n)[:, None], 8, axis=1)) for n in near.T], axis=1)
+            taken[left] = near[np.arange(len(left)), fits.argmax(axis=1)][:, None]
+            moved[left] = 0
+        key = np.column_stack([patch, moved, taken[:, 0]])
+        shared, seat = np.unique(key, axis=0, return_inverse=True)
+        cubes, wanted = np.zeros((len(shared), 8), np.int64), np.full((len(shared), 8), -1, np.int64)
+        cubes[seat], wanted[seat, place] = taken, targets[patch, place]
+        rows.append((shared[:, 0], cubes, shared[:, 1:4], wanted))
+        index, offset, targets = (np.concatenate([r[k] for r in rows]) for k in (1, 2, 3))
         unique, notes = np.unique(index, return_inverse=True)
-        patches = np.zeros(len(first), [("notes", np.uint32, 8), ("target", np.uint32, 8), ("near", np.uint32, 8), ("offset", np.float32, 3)])
+        patches = np.zeros(len(index), [("notes", np.uint32, 8), ("target", np.uint32, 8), ("near", np.uint32, 8), ("offset", np.float32, 3)])
         patches["notes"], patches["offset"] = notes.reshape(index.shape), -offset
-        patches["target"] = np.where(targets >= 0, targets, NONE)
-        patches["near"] = NONE
-        if target.near_count:
-            place = np.clip(np.searchsorted(target.wall_index[target.wall_sort], targets), 0, target.near_count - 1)
-            seat = target.wall_sort[place]
-            patches["near"] = np.where((targets >= 0) & (target.wall_index[seat] == targets), seat, NONE)
-        return {"source": source, "target": target, "read": (_buffer(unique.astype(np.uint32)), len(unique)),
+        patches["target"], patches["near"] = np.where(targets >= 0, targets, NONE), self._seats(target, targets)
+        return {"source": source, "target": target, "read": (_buffer(np.column_stack([unique, self._seats(source, unique)]).astype(np.uint32)), len(unique)),
                 "write": (_buffer(patches), len(patches)), "notes": _zeros(17 * len(unique)), "single": source.depth > target.depth}
+
+    def _one_side(self, grid, target, filled, cubes):
+        """Whether no wall stands between the cells of `target` that are to be filled and any of the 8 cells of their cubes in the other grid."""
+        ones = np.repeat(filled, 8, axis=0)
+        fine, coarse = (ones, cubes.reshape(-1, 3)) if target is grid[0] else (cubes.reshape(-1, 3), ones)
+        return self._same_side(grid, fine, coarse, 1).reshape(-1, 8).all(axis=1) if len(filled) else np.zeros(0, bool)
+
+    @staticmethod
+    def _seats(level, index):
+        """Places of these cells among those at walls, NONE for the others."""
+        if not level.near_count:
+            return np.full(np.shape(index), NONE)
+        seat = level.wall_sort[np.clip(np.searchsorted(level.wall_index[level.wall_sort], index), 0, level.near_count - 1)]
+        return np.where((np.asarray(index) >= 0) & (level.wall_index[seat] == index), seat, NONE)
 
     def _find_faces(self):
         """Cells of the faces of the coarsest grid, x first, so that edges mirror finished cells."""
@@ -548,6 +727,7 @@ class SparseLattice:
             if buffer is not None:
                 encoder.setBuffer_offset_atIndex_(buffer, 0, index)
         encoder.setBuffer_offset_atIndex_(level.tread, 0, 24)
+        encoder.setBuffer_offset_atIndex_(level.gone, 0, 25)
         encoder.setBytes_length_atIndex_(level.params.tobytes(), level.params.nbytes, 2)
 
     @staticmethod
@@ -614,6 +794,7 @@ class SparseLattice:
         self.weighed = 0
         for level in self.levels[1:]:
             _view(level.faces["owed"])[:] = 0
+            _view(level.faces["booked"])[:] = 0
 
     def watch(self, level, index):
         """What `look` needs to read these cells of a level again and again: (buffer, how many)."""
@@ -712,20 +893,25 @@ class SparseLattice:
         elif kind in ("cross", "cross-coarse", "repay"):
             faces, on = level.faces, level if kind == "cross" else self.levels[k - 1]
             self._bind(encoder, on)
-            encoder.setBuffer_offset_atIndex_(faces["beside" if kind == "repay" else "table"], 0, 18)
-            encoder.setBuffer_offset_atIndex_(faces["pool"], 0, 19)
+            odd = on.time % 2 == 0
             if kind == "repay":
-                words = np.zeros(1, [("rate", np.float32), ("road", np.uint32)])
-                words[0] = (self.repay, self.road is not None)
-                encoder.setBytes_length_atIndex_(words.tobytes(), words.nbytes, 20)
+                for place, name in ((18, "cells"), (19, "pool"), (22, "whose"), (23, "shares")):
+                    encoder.setBuffer_offset_atIndex_(faces[name], 0, place)
+                encoder.setBytes_length_atIndex_(np.float32(self.repay).tobytes(), 4, 20)
+                if self.repay:
+                    self._dispatch(encoder, self._pipeline("sparse_repay", odd=odd), faces["receivers"])
                 encoder.setBuffer_offset_atIndex_(faces["owed"], 0, 21)
-                self._dispatch(encoder, self._pipeline("sparse_repay", odd=on.time % 2 == 0), faces["cells"])
-            else:
-                single = {"single": True} if kind == "cross-coarse" else {}
-                words = np.zeros(1, [("speed", np.float32, 3), ("there", np.uint32)])
-                words[0] = (self.road if self.road is not None else (0, 0, 0), self.road is not None)
-                encoder.setBytes_length_atIndex_(words.tobytes(), words.nbytes, 20)
-                self._dispatch(encoder, self._pipeline("sparse_cross", odd=on.time % 2 == 0, **single), faces["count"])
+                self._dispatch(encoder, self._pipeline("sparse_settle"), faces["owing"])
+                return
+            single = {"single": True} if kind == "cross-coarse" else {}
+            lists = [("sparse_cross", "table", faces["count"])]
+            lists += [("sparse_cross_wall", "coarse", faces["coarse count"]), ("sparse_fill", "fills", faces["filled"])] if single else [("sparse_cross_wall", "fine", faces["fine count"])]
+            encoder.setBuffer_offset_atIndex_(faces["pool"], 0, 19)
+            encoder.setBuffer_offset_atIndex_(faces["booked"], 0, 20)
+            encoder.setBytes_length_atIndex_(np.uint32(faces["owing"] - faces["filled"]).tobytes(), 4, 21)
+            for name, table, count in lists:
+                encoder.setBuffer_offset_atIndex_(faces[table], 0, 18)
+                self._dispatch(encoder, self._pipeline(name, odd=odd, **single), count)
         else:
             seam = level.give if kind == "give" else level.refill
             for part, name, (buffer, count) in ((seam["source"], "sparse_read", seam["read"]), (seam["target"], "sparse_write", seam["write"])):
@@ -828,7 +1014,22 @@ class SparseLattice:
             sums = _view(level.sums).reshape(-1, 9)[:len(level.owners)].astype(float) / (steps * scale) / scale ** 2
             sums[:, 6:] /= scale
             np.add.at(total, np.where(level.owners == ROAD, len(self.motions), level.owners), sums)
+        for outer, inner in zip(self.levels, self.levels[1:]):
+            if self.repay and inner.faces["filled"]:
+                self._charge(outer, inner.faces, total, steps, about, keep)
         return total[:-1]
+
+    def _charge(self, outer, faces, total, steps, about, keep):
+        """The pressure that the seams' accounts filled in where links end in a wall is a force on that wall: the links do not hold it."""
+        booked, on = _view(faces["booked"]).reshape(-1, 4)[:faces["filled"]], faces["seats"] >= 0
+        seats, treads, force, scale = faces["seats"][on], faces["treads"][on], -booked[on, :3].astype(float), 2.0 ** outer.depth
+        booked[:] = 0
+        part = np.where(treads | (outer.wall_part[seats] == ROAD), len(self.motions), outer.wall_part[seats])
+        arm = outer.wall_foot[seats] / scale - np.asarray(about)
+        np.add.at(total, part, np.concatenate([force, 0 * force, np.cross(arm, force)], axis=1) / (steps * scale) / scale ** 2)
+        if keep:
+            np.add.at(_view(outer.whole).reshape(-1, 6)[:, :3], seats[~treads], force[~treads])
+            np.add.at(_view(outer.tread).reshape(-1, 2)[:, 1], seats[treads], force[treads, 0])
 
     # --- Checkpoint ---------------------------------------------------------------------------
 

@@ -188,69 +188,182 @@ def test_rounding_does_not_push_the_air_along(sign):
     assert abs(lattice.stored().sum() / before - 1) / 2000 < 1e-9
 
 
-def stormy(road, repay, viscosity=2e-4, n=48, inner_corner=True):
-    """(change of mass over the mass, momentum lost by the air less what the road took, over what the road took or the momentum) in a
-    closed box of turbulence with a finer block in it, L-shaped or whole, standing on the road if there is one."""
+def noted(lattice, level, index):
+    """What a seam reads from these cells: density excess, velocity (3), shear (3), stretch (3) and third cumulants (7)."""
+    from sim4stem.cfd.sparse import _buffer, _view, _zeros
+    rows, notes = _buffer(np.column_stack([index, lattice._seats(level, index)]).astype(np.uint32)), _zeros(17 * len(index))
+
+    def read(encoder):
+        lattice._bind(encoder, level)
+        encoder.setBuffer_offset_atIndex_(rows, 0, 18)
+        encoder.setBuffer_offset_atIndex_(notes, 0, 19)
+        lattice._dispatch(encoder, lattice._pipeline("sparse_read", odd=level.time % 2 == 0), len(index))
+    lattice._commands(read)
+    return _view(notes).reshape(-1, 17)[:len(index)].astype(float)
+
+
+@on_gpu
+def test_third_cumulants_are_rescaled_at_a_seam():
+    """They go with the square of the cell. What a filled cell holds must be those of its cube, times 4 or 1/4, after one collision."""
+    from sim4stem.cfd.sparse import CUBE, NONE, Region, SparseLattice, _view
+    mask, wave = np.zeros((8, 8, 8), bool), 2 * np.pi / 16
+    mask[2:6, 2:6, 2:6] = True
+    lattice = SparseLattice((4, 4, 4), 0.004, regions=[Region(np.zeros(3, int), mask)], repay=None)         # repaying would change the sources
+    lattice.set_state(lambda x: (np.column_stack([0.02 * np.sin(wave * x[:, 2]), 0.03 * np.sin(wave * x[:, 0]), 0.02 * np.cos(wave * x[:, 1])]), 0.0))
+    lattice.run(60, 60)
+
+    def collided(c, tau):                                   # `collide` in kernels.metal, for omega above 1.75
+        o = 1 / tau
+        total, apart = 8 * (o - 2) * (1 + 2 * o) / (7 * o * o - 14 * o - 8), 8 * (o - 2) * (4 * o - 7) / (56 - 50 * o + 9 * o * o)
+        triple = 24 * (o - 2) * (3 * o * o - 7 * o - 2) / (48 + 152 * o - 130 * o * o + 29 * o ** 3)
+
+        def relaxed(value, rate):
+            return value * (1 - rate) * 0.01 / (np.abs(value) + 0.01)
+        out = [relaxed(c[:, 0], triple)]
+        for k in (1, 3, 5):
+            s, d = relaxed(c[:, k] + c[:, k + 1], total), relaxed(c[:, k] - c[:, k + 1], apart)
+            out += [(s + d) / 2, (s - d) / 2]
+        return np.stack(out, axis=1)
+    for seam, square, wide in ((lattice.levels[1].refill, 1 / 4, 0.25), (lattice.levels[1].give, 4, 0)):
+        listed, count = seam["read"]
+        held = noted(lattice, seam["source"], _view(listed, np.uint32).reshape(-1, 2)[:count, 0].astype(int))[:, 10:]
+        rows = _view(seam["write"][0], np.uint32).reshape(-1, 27)[:seam["write"][1]]
+        assert not rows[:, 24:].any()                       # no cube is shifted: there are no walls
+        for place, corner in enumerate(CUBE[:8 if wide else 1]):
+            weight = np.prod(0.5 + (2 * CUBE - 1) * (2 * corner - 1) * wide, axis=1)
+            on, target = np.flatnonzero(rows[:, 8 + place] != NONE), seam["target"]
+            around = target.cells(rows[on, 8 + place].astype(int))[:, None] + DIRECTIONS
+            on = on[(target.locate(around.reshape(-1, 3)) >= 0).reshape(len(on), 27).all(axis=1)]                # or what it sent is lost
+            want = collided(square * np.einsum("k,nkj->nj", weight, held[rows[on, :8]]), target.params[0])
+            got = noted(lattice, target, rows[on, 8 + place].astype(int))[:, 10:]
+            assert (got * want).sum() / (want * want).sum() == pytest.approx(1, abs=0.02) and np.abs(want).max() > 1e-5
+
+
+def tilted(size, middle, climb, turn):
+    """A box with these sides, turned about y and then about z."""
+    box, (a, b) = slab(-np.array(size) / 2, np.array(size) / 2), (climb, turn)
+    about_y = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+    about_z = np.array([[np.cos(b), -np.sin(b), 0], [np.sin(b), np.cos(b), 0], [0, 0, 1]])
+    return Mesh(box.vertices @ (about_y @ about_z).T + middle, box.faces)
+
+
+BODIES = {"none": lambda: None, "ball": lambda: ball(9.0, (23.3, 23.4, 18.2)), "plate": lambda: tilted((22, 18, 0.4), (23.3, 23.4, 18.2), 0.2, 0.1),
+          "plate between cells": lambda: tilted((22, 18, 0.4), (23.3, 23.4, 17.75), 0.2, 0.1),              # at the seam, where the other holds centres of cells
+          "block on the road": lambda: slab((13.3, 14.2, -3), (34.4, 32.8, 9.3))}
+
+
+def closed_box(body, seam, repay=1.0, viscosity=1e-3, gusts=0.03, wind=0.08, excess=0.0, warm=400, steps=800, road=(0, 0, 0)):
+    """(what the air lost of its momentum along x, what the body took, what the road took, change of the mass, the lattice): turbulence or an
+    even wind in a closed box over a road. `seam` says where the finer grid is: nowhere, round the body, or ending in its middle."""
     from sim4stem.cfd.sparse import CELLS, GHOST, Region, SparseLattice, _view
     from sim4stem.cfd.surface import ROAD
-    mask = np.zeros((12, 12, 10), bool)
-    mask[3:-3, 3:-3, 0 if road else 3:3 if road else 7] = True
-    if inner_corner:
-        mask[6:, 6:] = False
-    lattice = SparseLattice((6, 6, 5), viscosity, ("periodic",) * 4 + (("road" if road else "slip"), "slip"), regions=[Region(np.zeros(3, int), mask)],
-                            road=(0, 0, 0) if road else None, repay=repay)
+    n, made, mask = 48, BODIES[body](), np.zeros((12, 12, 10), bool)
+    mask[{"round": slice(1, -1), "half": slice(1, 6), "corner": slice(1, 6)}.get(seam, slice(0, 0)), 1:-1 if seam != "corner" else 6, :8] = True
+    grids = (0, 1) if seam else (0,)
+    cuts = {k: surface.cut(surface.Body(made), np.zeros(3), 0.5 ** k, (-1, -1, -1), (n * 2 ** k, n * 2 ** k, 40 * 2 ** k), (True, True, False), road=True)
+            for k in grids} if made else None
+    lattice = SparseLattice((6, 6, 5), viscosity, ("periodic",) * 4 + ("road", "slip"), cuts=cuts, regions=[Region(np.zeros(3, int), mask)] if seam else [],
+                            road=road, repay=repay)
     random = np.random.default_rng(1)
     waves = [(random.normal(size=3), random.integers(-3, 4, 3), random.uniform(0, 2 * np.pi)) for _ in range(40)]
 
     def air(x):
-        u = sum(np.cross(a, k) * np.cos(2 * np.pi * x @ k / n + phase)[:, None] for a, k, phase in waves)
-        return 0.03 * u / u.std() + np.array([0.08, 0, 0]), 0.0
+        u = np.zeros((len(x), 3))
+        if gusts:
+            u = sum(np.cross(a, k) * np.cos(2 * np.pi * x @ k / n + phase)[:, None] for a, k, phase in waves)
+            u *= gusts / u.std()
+        return u + np.array([wind, 0, 0]), excess
 
-    def total():                                            # coarse cells that are the grid's own, and fine ones in those it covers
-        out = np.zeros(4)
+    def mass():
+        total = 0.0
         for level in lattice.levels:
             index = np.flatnonzero(_view(level.flags, np.uint8)[:-CELLS] < GHOST)
             if level.depth:
-                covered, start = lattice._covered(level)
-                place = level.cells(index) // 2 - start
-                within = ((place >= 0) & (place < covered.shape)).all(axis=1)
-                within[within] = covered[tuple(place[within].T)]
-                index = index[within]
-            velocity, excess = lattice.look(level, index)
-            excess = excess.astype(float)
-            out += np.append(((1 + excess)[:, None] * velocity).sum(axis=0), excess.sum()) / 8 ** level.depth
-        return out
+                index = index[lattice._holds(*lattice._covered(level), level.cells(index) // 2)]
+            total += lattice.look(level, index)[1].astype(float).sum() / 8 ** level.depth
+        return total / (n * n * 38)
     lattice.set_state(air)
-    lattice.run(400, 400)
+    if warm:
+        lattice.run(warm, warm)
     lattice.reset()
-    before = total()
-    lattice.run(800, 100, tally=1)
-    after, floor = total(), 0.0
+    before, held = lattice.stored().sum(), mass()
+    force = lattice.run(steps, 50, tally=1)[0][:, 0, 0].mean() * steps
+    taken = 0.0
     for level in lattice.levels:
-        own = np.flatnonzero((level.wall_part == ROAD) & level.usable_air[level.wall_index])
-        floor += _view(level.whole).reshape(-1, 6)[own, 0].sum(dtype=float) / 8 ** level.depth
-    return (after[3] - before[3]) / (n * n * 38), (before[0] - after[0] - floor) / (floor if road else before[0])
+        owned = level.wall_part == ROAD
+        whole, beside = _view(level.whole)[:6 * level.near_count].reshape(-1, 6), _view(level.tread)[:2 * level.near_count].reshape(-1, 2)
+        taken += (whole[owned, 0].sum(dtype=float) + beside[~owned, 1].sum(dtype=float)) / 8 ** level.depth
+    return before - lattice.stored().sum(), force, taken, mass() - held, lattice
 
 
 @on_gpu
 def test_no_mass_or_momentum_is_made_where_turbulence_crosses_a_seam():
-    """The seams once pushed the wake behind the Ahmed car: its drag read 5 % high and the air's momentum was off by a fifth of it."""
-    mass, momentum = stormy(road=False, repay=1.0)
-    assert abs(mass) < 1e-7 and abs(momentum) < 1e-4
-    old = stormy(road=False, repay=None)
-    assert abs(old[0]) > 1e-4                               # what the test is there to catch
+    """The seams once pushed the wake behind the Ahmed car: its drag read 5 % high and the air's momentum was off by a fifth of it.
+
+    At the road they still missed 5 % of its friction until the road's force had the same border as the air, and the pressure on
+    links that end in it was charged to it.
+    """
+    for seam in ("half", "corner"):
+        lost, _, road, mass, _ = closed_box("none", seam, viscosity=2e-4)
+        assert abs(mass) < 1e-6 and lost == pytest.approx(road, rel=3e-3)
+    lost, _, road, mass, _ = closed_box("none", "half", viscosity=2e-4, repay=None)
+    assert abs(mass) > 1e-5 and abs(lost / road - 1) > 0.02                                 # what the test is there to catch
 
 
 @on_gpu
-def test_the_known_error_of_a_seam_that_stands_on_the_road():
-    """Not exact, and not cured. The air loses more than the road takes: by 1.2 to 2.7 % of the road's friction with a seam round a box, by
-    4.7 to 5.4 % where the seam has an inner corner (three storms each). The limits are these with a little room. Without the repair it
-    loses 26 to 32 % less at the box."""
-    mass, momentum = stormy(road=True, repay=1.0, inner_corner=False)
-    assert abs(mass) < 1e-6 and abs(momentum) < 0.035
-    assert abs(stormy(road=True, repay=None, inner_corner=False)[1]) > 0.2
-    mass, momentum = stormy(road=True, repay=1.0)
-    assert abs(mass) < 1e-6 and abs(momentum) < 0.065
+@pytest.mark.parametrize("body", ["ball", "plate", "plate between cells", "block on the road"])
+def test_a_seam_through_the_walls_of_a_body_loses_nothing(body):
+    """Without the accounts at walls 5 to 90 % of what the air lost was in nobody's account here."""
+    lost, force, road, _, lattice = closed_box(body, "half", viscosity=2e-4)
+    assert lost == pytest.approx(force + road, rel=1e-2) and lattice.levels[1].faces["unpaid"] == 0 and lattice.cramped < 5
+
+
+@on_gpu
+@pytest.mark.parametrize("body", ["ball", "plate", "block on the road"])
+def test_still_air_under_pressure_stays_still_past_a_seam_through_walls(body):
+    _, force, _, _, lattice = closed_box(body, "corner", gusts=0, wind=0, excess=0.01, warm=0, steps=100)
+    for level in lattice.levels:
+        velocity, excess = lattice.look(level, np.flatnonzero(level.usable_air[:level.count * 512]))
+        assert np.abs(velocity).max() < 5e-7 and np.abs(excess - 0.01).max() < 5e-7
+    assert abs(force) < 0.01 * 100 * 0.01 / 3 * 18 * 18                                     # of the pressure on one side of it
+
+
+@on_gpu
+def test_a_seam_fills_no_cell_through_a_thin_plate():
+    """All eight sources of a filled cell lie on its side of the plate, and a cell at the plate gives its own air, not its neighbour's."""
+    from sim4stem.cfd.sparse import NONE, _view
+    *_, lattice = closed_box("plate between cells", "half", repay=None, warm=0, steps=100)
+    middle = np.array([23.3, 23.4, 17.75])
+    axes = np.linalg.svd(BODIES["plate between cells"]().vertices - middle)[2]                            # the longest way, the next, and out of the plate
+
+    def side(level, index):
+        place = ((level.cells(index) + 0.5) / 2 ** level.depth - middle) @ axes.T
+        over = (np.abs(place[:, 0]) < 8) & (np.abs(place[:, 1]) < 6) & (np.abs(place[:, 2]) < 6)           # not round an edge
+        return np.sign(place[:, 2]) * over
+    checked = 0
+    for seam in (lattice.levels[1].refill, lattice.levels[1].give):
+        listed, count = seam["read"]
+        sources = side(seam["source"], _view(listed, np.uint32).reshape(-1, 2)[:count, 0].astype(int))
+        rows = _view(seam["write"][0], np.uint32).reshape(-1, 27)[:seam["write"][1]]
+        for place in range(8):
+            on = rows[:, 8 + place] != NONE
+            here, there = side(seam["target"], rows[on, 8 + place].astype(int))[:, None], sources[rows[on, :8]]
+            assert not (here * there < 0).any()
+            checked += int((here != 0).sum())
+    assert checked > 500
+    for level in lattice.levels:
+        index = level.wall_index[level.wall_thin & level.usable_air[level.wall_index]]            # cells that step by themselves
+        velocity, excess = lattice.look(level, index)
+        assert np.abs(noted(lattice, level, index)[:, :4] - np.column_stack([excess, velocity])).max() < 1e-6 and len(index) > 100
+
+
+@on_gpu
+@pytest.mark.parametrize("plate", ["plate", "plate between cells"])
+def test_a_seam_across_a_thin_plate_puts_no_load_on_it(plate):
+    """Cells at a thin wall could once not feed a seam, and their neighbours were guessed from further away. Half in fine cells, the
+    plate then read 1.3 to 1.4 times the drag that it has all in fine cells, with 7 to 16 times the load at the seam."""
+    whole, half = (closed_box(plate, seam, gusts=0, warm=600, steps=200) for seam in ("round", "half"))
+    assert half[1] == pytest.approx(whole[1], rel=0.03)
 
 
 @on_gpu
