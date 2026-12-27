@@ -13,6 +13,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import numpy as np
@@ -26,7 +27,7 @@ from sim4stem.analysis import ensemble, search as shape_search
 from sim4stem.analysis.search import FINE, Log
 from sim4stem.analysis.surrogate import Search, Surrogate, expected_gain, matern
 from sim4stem.dynamics.trajectory import race
-from sim4stem.geometry.bend import Bend
+from sim4stem.geometry.bend import SLIDERS, Bend
 from sim4stem.geometry.car import analyse
 from sim4stem.models.car import CAR
 
@@ -184,7 +185,7 @@ def test_room_that_only_a_reading_shows_is_learnt():
         place, _ = search.ask()
         search.tell(place, (place[0] - 0.2) ** 2, 1e-6, (place[0] - 0.5, 1e-4))
     best = search.best(Surrogate(search.x, search.y, search.variance))[0]
-    assert 0.5 <= best[0] < 0.52
+    assert 0.48 <= best[0] < 0.52                                       # less room than none by no more than twice its error, 0.01
     assert sum(x[0] < 0.45 for x in search.x[5:]) <= 2                  # it stops asking where there is none
 
 
@@ -248,19 +249,17 @@ def true_time(bent, place, start=None):
     return 1e3 * float(shape_search.seconds(CAR.mass_g + bent.grams(dict(zip(bent.limits, low + place * (high - low)))), shape_search.START_CDA * drag[0] / drag[1]))
 
 
-def test_the_known_best_shape_is_approached(bent, tmp_path, monkeypatch):
-    """The best shape is some 67 ms faster than the car, by the air and by its mass. With readings called as exact as they are,
-    13 choices of the model find at least 0.8 of that (0.86 to 0.97 for five seeds); the spread start finds 0.54 to 0.77 of it."""
-    monkeypatch.setattr(shape_search, "GRID_ERROR", 0.005)
-    monkeypatch.setattr(shape_search, "REPEAT_ERROR", 0.002)
-    log = Log(tmp_path / "best.json", bent, start=8, tag="one")
-    shape_search.explore(log, 22, formula, quiet)
+def test_the_known_best_shape_is_approached(bent, tmp_path):
+    """The best shape is some 67 ms faster than the car, by the air and by its mass. The flights of a night, 40 with 16 of them spread
+    evenly, find at least 0.9 of that (0.97 to 0.98 for four seeds); the spread start finds 0.58 to 0.83 of it."""
+    log = Log(tmp_path / "best.json", bent, start=16, tag="one")
+    shape_search.explore(log, 40, formula, quiet)
     first = true_time(bent, bent.place(bent.first))
     possible = first - minimize(lambda place: true_time(bent, place), bent.place(BEST), method="Nelder-Mead", bounds=[(0, 1)] * 8, options={"maxfev": 1500}).fun
     found = [first - true_time(bent, bent.place(shape["values"])) for shape in log.shapes]
     chosen = found[log.shapes.index(shape_search.chosen(log)[1])]
-    assert possible > 60 and max(found[:9]) < 0.6 * possible and chosen > 0.8 * possible
-    assert [shape["how"] for shape in log.shapes] == ["start"] + ["spread"] * 8 + ["search"] * 13 and log.shapes[0]["values"] == bent.first
+    assert possible > 60 and max(found[:17]) < 0.85 * possible and chosen > 0.9 * possible
+    assert [shape["how"] for shape in log.shapes[:17]] == ["start"] + ["spread"] * 16 and {shape["how"] for shape in log.shapes[17:]} == {"search"} and log.shapes[0]["values"] == bent.first
 
 
 def test_every_flown_shape_had_room(bent, flown):
@@ -311,6 +310,26 @@ def test_shapes_by_hand_are_flown_once_and_learnt_from(bent, tmp_path):
     assert [shape["how"] for shape in log.shapes] == ["start", "by hand", "spread"] and len(asked) == 3
 
 
+def test_no_place_is_flown_twice_alike_nor_three_times(tmp_path):
+    """The drag falls towards a corner of the limits of two sliders, where the model wants to go again and again."""
+    pair = Quick(analyse(known_solids.build().mesh, unit="m"), {name: SLIDERS[name] for name in ("side_floor", "side_tail")}, {"*": 0.0}, 0.5)
+    seen = []
+
+    def corner(bend, values, cell_mm, seed, shift):
+        seen.append((tuple(values.values()), seed, shift))
+        return {"cell_mm": cell_mm, "seed": seed, "shift": shift, "cda": 15 + 3 * float(np.abs(bend.place(values) - (0, 1)).sum()), "error": 0.05, "front_lift": 9.0, "seconds": 0}
+    log = Log(tmp_path / "corner.json", pair, start=4, tag="one")
+    shape_search.explore(log, 16, corner, quiet)
+    assert len(seen) == 16 == log.flights and len(set(seen)) == 16
+    places = np.array([pair.place(shape["values"]) for shape in log.shapes])
+    apart = np.abs(places[:, None] - places[None]).max(axis=2) + np.eye(len(places))
+    assert apart[5:].min() >= shape_search.APART and max(len(shape["readings"]) for shape in log.shapes) == 2
+    again = [entry for entry in seen if entry[1] == 1]
+    assert again and all(shift == 0.5 for _, _, shift in again)
+    log.shapes[-1]["failed"] = {"1 one": 2}                             # a shape whose flights fail is not asked for again either
+    assert log.search().looks[-1] == 2
+
+
 def test_a_new_solver_starts_the_readings_anew(bent, flown, tmp_path):
     """Readings of two solvers are never mixed: the shapes stay, and the car itself is flown first."""
     path, order = tmp_path / "two.json", []
@@ -343,6 +362,18 @@ def test_a_solver_that_changes_during_the_proof_starts_everything_anew(bent, tmp
     log = Log(tmp_path / "main.json", bent)
     assert log.data["solver"] == "new" and len(log.flown) == 6 and [len(log.runs(shape, FINE)) for shape in log.both] == [2, 2]
     assert calls == [1.0] * 7 + [FINE] * 2 + [1.0] * 7 + [FINE] * (calls.count(FINE) - 2)
+
+
+def test_repeats_differ_even_when_the_solver_changes_between_them(bent, tmp_path):
+    """The third flight of the car is the first of a new solver. Those that follow have the disturbances that it has not had."""
+    log, looks = Log(tmp_path / "new.json", bent, start=4, tag="one"), []
+
+    def changing(bend, values, cell_mm, seed, shift):
+        looks.append((seed, shift))
+        return {**formula(bend, values, cell_mm, seed, shift), "solver": "one" if len(looks) < 3 else "two"}
+    shape_search.explore(log, 1, changing, quiet)
+    shape_search.repeat(log, 3, changing, quiet)
+    assert looks == [(0, 0.0), (1, 0.5), (2, 0.0), (0, 0.0), (1, 0.5)] and sorted(run["seed"] for run in log.runs(log.shapes[0])) == [0, 1, 2]
 
 
 def test_other_limits_or_sliders_keep_every_shape_that_still_means_the_same(bent, flown, tmp_path):
@@ -386,7 +417,7 @@ def test_only_the_ratio_to_the_car_itself_counts(bent, flown):
     coarse, fine = shape_search.gain(flown, best), shape_search.gain(flown, best, FINE)
     assert coarse.ratio == pytest.approx(fine.ratio) and coarse.ratio == pytest.approx((15 + 15 * away(bent, best)) / (15 + 15 * away(bent, flown.shapes[0])))
     assert shape_search.gain(flown, flown.shapes[0]).total == 0 and coarse.air < -1
-    assert coarse.error > 2 * fine.error                                # the grid's error is in the coarse one only
+    assert coarse.error > 1.4 * fine.error                              # the coarse one has the larger error of the grid, and one flight instead of two
 
 
 def test_time_is_that_of_the_race_with_ballast():
@@ -394,21 +425,54 @@ def test_time_is_that_of_the_race_with_ballast():
     assert shape_search.seconds(45.0, 16.0) == shape_search.seconds(48.0, 16.0) < shape_search.seconds(48.2, 16.0) < shape_search.seconds(48.2, 16.5)
 
 
-def test_a_shape_with_more_front_lift_is_marked_and_never_the_best(bent, flown):
-    marked = [shape for shape in flown.shapes if flown.front_lift(shape) > 0]
-    assert marked and all(shape["values"]["nose"] > 0 for shape in marked)
-    assert all(shape["values"]["nose"] <= 0 for shape in shape_search.chosen(flown, 5))
-    text = shape_search.describe(flown)
-    assert "MARKED" in text and all(("MARKED" in line) == (float(line.split()[-1 - ("MARKED" in line)]) > 0) for line in text.splitlines() if line[:6].strip().isdigit())
-    for shape in flown.shapes:
+def lifted(flown, tmp_path, more, fine_more=None):
+    """A copy of the finished search in which every bent shape lifts the front axle by so many cm2 more than the car does, with the drag's share taken out."""
+    data = json.loads(json.dumps(flown.data))
+    car = data["shapes"][0]["readings"][0]
+    for shape in data["shapes"][1:]:
         for run in shape["readings"]:
-            run["front_lift"] += 5 * (shape is not flown.shapes[0])     # now every shape lifts more
-    try:
-        assert shape_search.chosen(flown) == flown.shapes[:1] and "nothing here is a proven gain" in shape_search.describe(flown)
-    finally:
-        for shape in flown.shapes[1:]:
-            for run in shape["readings"]:
-                run["front_lift"] -= 5
+            base = next(one for one in data["shapes"][0]["readings"] if one["cell_mm"] == run["cell_mm"])
+            extra = more if fine_more is None or run["cell_mm"] == car["cell_mm"] else fine_more
+            run["front_lift"] = base["front_lift"] + shape_search.drag_lever() * (run["cda"] - base["cda"]) + extra
+    path = tmp_path / f"lift {more} {fine_more}.json"
+    path.write_text(json.dumps(data))
+    return Log(path, flown.bend)
+
+
+def test_front_lift_is_judged_with_its_error(flown, tmp_path):
+    """One flight of the car is known to 0.4 cm2 and so is one of a shape: 1.13 cm2 are twice the error of the difference."""
+    log = lifted(flown, tmp_path, 1.05)
+    shape = next(one for one in log.shapes[1:] if len(log.runs(one)) == 1)
+    assert log.front_lift(shape) == pytest.approx((1.05, 0.4 * 2 ** 0.5)) and log.front_lift(log.shapes[0]) == (0, 0)
+    assert not log.lifts_more(shape) and log.lift_word(shape) == "the same or cannot tell" and len(shape_search.chosen(log)) == 3
+    assert log.search().best(Surrogate([[0.0] * 8, [1.0] * 8], [1.0, 2.0], 1.0))[0].tolist() != log.search().x[0].tolist()
+    log = lifted(flown, tmp_path, 1.3)
+    assert all(log.lifts_more(one) for one in log.shapes[1:]) and shape_search.chosen(log) == log.shapes[:1]
+    text = shape_search.describe(log)
+    assert "MORE" in text and "nothing here is a proven gain" in text
+    log = lifted(flown, tmp_path, -1.3)
+    assert log.lift_word(log.shapes[1]) == "less" and not log.lifts_more(log.shapes[1])
+    # Marked in the fine cells only: the proof decides again.
+    log = lifted(flown, tmp_path, 0.0, 3.0)
+    assert len(shape_search.chosen(log)) == 3 and "nothing here is a proven gain" in shape_search.describe(log)
+
+
+def test_a_coasting_car_presses_its_nose_down():
+    """Moments about the rear contact patches, written out: the car slows by D / (m + 4 I / r2), and its wheels slow with it. For the car
+    of models/car.py the share is 0.177, as the review of 27 December found by itself."""
+    drag, m, tank, h, tank_h = 1.0, 51.0, 29.588889 - ensemble.inputs(CAR)["gas_g"], 21.1, 34.0
+    spin, r = 4 * 1.657 / 1.425 ** 2, 14.25                             # g and mm
+    slowing = drag / (m + tank + spin)
+    pressed = slowing * (m * h + tank * tank_h + spin * r) / 138.0
+    assert shape_search.drag_lever() == pytest.approx(pressed, rel=1e-6) and pressed == pytest.approx(0.177, abs=0.001)
+
+
+def test_less_drag_gives_the_nose_less_help(flown, tmp_path):
+    """The reviewer's example: 1.5 cm2 less drag and 0.2 cm2 less lift in the tunnel are 0.07 cm2 more lift on the track."""
+    log = lifted(flown, tmp_path, 0.0)
+    car, shape = log.shapes[0]["readings"][0], next(one for one in log.shapes[1:] if len(log.runs(one)) == 1)
+    shape["readings"][0].update(cda=car["cda"] - 1.5, front_lift=car["front_lift"] - 0.2)
+    assert log.front_lift(shape)[0] == pytest.approx(0.066, abs=0.001)
 
 
 def test_scatter_begins_with_an_assumption_and_learns_from_repeats(bent, tmp_path):
@@ -425,14 +489,66 @@ def test_scatter_begins_with_an_assumption_and_learns_from_repeats(bent, tmp_pat
     assert log.drag(log.shapes[0])[0] == pytest.approx(1.004 * runs[0]["cda"])
 
 
-def test_the_model_is_told_the_error_of_the_grid_too(flown):
+def test_the_model_is_told_the_scatter_of_a_repeat(flown):
+    """Not the error of the grid: with that as noise, drags 7 % apart look alike to it, and it proposes shapes that are worse than one made by hand."""
     search = flown.search()
-    assert search.variance == pytest.approx([(flown.repeat_error ** 2 + flown.grid_error ** 2) * cda ** 2 for cda in search.y])
+    assert search.variance == pytest.approx([flown.drag(shape)[1] ** 2 for shape in flown.flown])
+    single = next(k for k, shape in enumerate(flown.flown) if len(flown.runs(shape)) == 1)
+    assert search.variance[single] == pytest.approx((flown.repeat_error * search.y[single]) ** 2)
 
 
-def test_the_report_says_what_is_proven(flown):
-    text = shape_search.describe(flown)
-    assert "more than twice its error" in text and "misjudge a shape by 2.4 % (assumed 3 %, and 3 shapes flown in both cells)" in text
+def test_weak_drag_is_told_from_noise(bent, tmp_path):
+    """The best shape has 10 % less drag than the car, a flight scatters by 0.8 %, and the 1 mm cells misjudge smoothly by up to 2 %.
+    Both shapes that the search would prove have at least 2 % less drag than the car."""
+    random, tilt = np.random.default_rng(12), np.random.default_rng(2).normal(size=8)
+
+    def true(place):
+        return 18.6 + 1.6 * float(((place - bent.place(BEST)) ** 2).sum()) * 1.5
+
+    def weak(bend, values, cell_mm, seed, shift):
+        place = bend.place(values)
+        wrong = 1 + 0.02 * np.sin(3 * (place - 0.5) @ tilt / np.linalg.norm(tilt)) if cell_mm == 1 else 1
+        return {**formula(bend, values, cell_mm, seed, shift), "cda": true(place) * wrong * (1 + 0.008 * random.standard_normal()), "front_lift": 9.0}
+    log = Log(tmp_path / "weak.json", bent, start=10, tag="one")
+    shape_search.explore(log, 24, weak, quiet)
+    worst = max(true(bent.place(shape["values"])) / true(bent.place(bent.first)) for shape in shape_search.chosen(log)[1:])
+    assert worst < 0.98
+
+
+def report_with(flown, tmp_path, ratio, name):
+    """The report when the best shape has this share of the car's drag in the fine cells."""
+    data = json.loads(json.dumps(flown.data))
+    fine = [[run for run in shape["readings"] if run["cell_mm"] == FINE] for shape in data["shapes"]]
+    for runs in fine[1:]:
+        for run, base in zip(runs, fine[0]):
+            run["cda"], run["front_lift"] = ratio * base["cda"], base["front_lift"]
+    for shape in data["shapes"][1:]:
+        shape["readings"][0]["cda"] = ratio * data["shapes"][0]["readings"][0]["cda"]        # both cells agree
+    path = tmp_path / name
+    path.write_text(json.dumps(data))
+    log = Log(path, flown.bend)
+    return log, shape_search.gain(log, log.both[1], FINE), shape_search.describe(log)
+
+
+def test_a_gain_by_the_air_has_to_beat_the_error_of_the_fine_cells(flown, tmp_path):
+    """Two flights of each and 0.5 mm cells that may be wrong by half of what 1 mm cells are: 2 % less drag proves nothing, 6 % do."""
+    log, found, text = report_with(flown, tmp_path, 0.98, "small.json")
+    assert found.ratio_error == pytest.approx(0.98 * (log.repeat_error ** 2 + (0.5 * log.grid_error) ** 2) ** 0.5, rel=1e-6)
+    assert not found.by_air and "Not proven" in text and "PROVEN:" not in text and f"0.5 mm cells by {50 * log.grid_error:.1f} % (assumed" in text
+    log, found, text = report_with(flown, tmp_path, 0.94, "large.json")
+    assert found.by_air and "PROVEN:" in text
+
+
+def test_the_mass_is_given_for_light_parts_too(bent, flown, tmp_path):
+    """The body has 0.2 g/cm3 here and the rest 0.5: at 0.16 a shape loses less. The verdict on both together holds for either."""
+    log, found, text = report_with(flown, tmp_path, 1.0, "mass.json")
+    shape = log.both[1]
+    assert bent.grams(shape["values"], {"*": 0.16}) == pytest.approx(0.8 * bent.grams(shape["values"], {"body": 0.2, "*": 0.0}) + 0.32 * bent.grams(shape["values"], {"body": 0.0, "*": 0.5}))
+    lost = bent.grams(shape["values"]), bent.grams(shape["values"], shape_search.LIGHT)
+    assert lost[0] < lost[1] < 0 and found.weight == pytest.approx(9.2 * max(lost[0], -3), rel=0.05) and found.light == pytest.approx(9.2 * max(lost[1], -3), rel=0.05)
+    assert f"{found.weight:+.1f} ms with the assumed densities, {found.light:+.1f} ms if" in text and "Scales decide this" in text
+    heavy, sure = (shape_search.Gain(1.0, 0.01, 2.0, 1.0, -27.0, light) for light in (-3.0, -5.0))
+    assert not heavy.whatever_the_densities and sure.whatever_the_densities and heavy.total == -25.0         # 2 ms lost by the air, error 1 ms
     parts = shape_search.changes(flown, flown.both[1])
     assert set(parts) == set(BEST) and sum(parts.values()) < -1
 
@@ -446,8 +562,8 @@ def flights(tmp_path, body):
 
 
 def test_a_flight_is_a_process_that_gets_a_small_order(loose, tmp_path):
-    reading = shape_search.fly(loose, loose.first, 1.0, 3, 0.5, flights(tmp_path, "assert order.stat().st_size < 2000 and pathlib.Path(given['car']).exists()\nanswer.write_text(json.dumps(reading))"), tmp_path / "f")
-    assert reading == {"cell_mm": 1.0, "seed": 3, "shift": 0.5, "cda": 20.0, "error": 0.05, "front_lift": 8.0} and [path.name for path in (tmp_path / "f").iterdir()] == ["bend.pkl"]
+    reading = shape_search.fly(loose, loose.first, 1.0, 3, 0.5, flights(tmp_path, "assert order.stat().st_size < 2000 and pathlib.Path(given['car']).exists()\nanswer.write_text(json.dumps(reading))"), tmp_path / "f" / "one.json")
+    assert reading == {"cell_mm": 1.0, "seed": 3, "shift": 0.5, "cda": 20.0, "error": 0.05, "front_lift": 8.0} and [path.name for path in (tmp_path / "f").iterdir()] == ["one.bend.pkl"]
 
 
 def test_flights_that_end_badly_are_told_apart(loose, tmp_path):
@@ -455,15 +571,15 @@ def test_flights_that_end_badly_are_told_apart(loose, tmp_path):
     for body, wanted, words in (("sys.exit(75)", shape_search.Stopped, "no more jobs"), ("sys.exit(3)", shape_search.Failed, "code 3"), ("os.kill(os.getpid(), signal.SIGKILL)", shape_search.Failed, "code -9"),
                                 ("pass", shape_search.Failed, "code 0"), ("reading['values'] = {}\nanswer.write_text(json.dumps(reading))", shape_search.Failed, "another shape")):
         with pytest.raises(wanted, match=words):
-            shape_search.fly(loose, loose.first, through=flights(tmp_path, body), folder=tmp_path / "f")
-        assert [path.name for path in (tmp_path / "f").iterdir()] == ["bend.pkl"]
+            shape_search.fly(loose, loose.first, through=flights(tmp_path, body), file=tmp_path / "f" / "one.json")
+        assert [path.name for path in (tmp_path / "f").iterdir()] == ["one.bend.pkl"]
 
 
 def test_a_held_flight_goes_on(loose, tmp_path):
     """The queue holds a flight still when the battery is low. The search waits, however long it takes."""
     body = "import subprocess\nsubprocess.Popen(['sh', '-c', f'sleep 2; kill -CONT {os.getpid()}'], start_new_session=True)\nos.kill(os.getpid(), signal.SIGSTOP)\nanswer.write_text(json.dumps(reading))"
     began = time.monotonic()
-    assert shape_search.fly(loose, loose.first, through=flights(tmp_path, body), folder=tmp_path / "f")["cda"] == 20.0 and time.monotonic() - began > 2
+    assert shape_search.fly(loose, loose.first, through=flights(tmp_path, body), file=tmp_path / "f" / "one.json")["cda"] == 20.0 and time.monotonic() - began > 2
 
 
 def test_a_failed_flight_is_tried_again_and_a_bad_shape_passed_over(bent, tmp_path, monkeypatch):
@@ -521,7 +637,7 @@ def test_who_stops_the_search_stops_the_flight(loose, tmp_path):
     signal.setitimer(signal.ITIMER_REAL, 3)
     try:
         with pytest.raises(KeyboardInterrupt):
-            shape_search.fly(loose, loose.first, through=queue, folder=tmp_path / "flight")
+            shape_search.fly(loose, loose.first, through=queue, file=tmp_path / "flight" / "one.json")
     finally:
         signal.signal(signal.SIGALRM, before)
     pid, began = int((tmp_path / "pid").read_text()), time.monotonic()
@@ -529,7 +645,102 @@ def test_who_stops_the_search_stops_the_flight(loose, tmp_path):
         os.waitpid(pid, 0)
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
-    assert time.monotonic() - began < 20 and [path.name for path in (tmp_path / "flight").iterdir()] == ["bend.pkl"]
+    assert time.monotonic() - began < 20 and [path.name for path in (tmp_path / "flight").iterdir()] == ["one.bend.pkl"]
+
+
+@pytest.mark.parametrize("which", [signal.SIGTERM, signal.SIGHUP])
+def test_a_signal_ends_the_search_and_its_flight(which, tmp_path):
+    """main() as `sim4stem search` calls it, in a process of its own, with a car that is ready and a queue that sleeps. The terminal closes, or somebody ends it."""
+    program = tmp_path / "program.py"
+    program.write_text(f"""import signal, sys
+signal.signal(signal.SIGHUP, signal.SIG_DFL)                            # the tests themselves may run under nohup
+sys.path.insert(0, {str(__import__('pathlib').Path(__file__).parent)!r})
+import known_solids
+from sim4stem.analysis import search
+from sim4stem.geometry.bend import Bend
+from sim4stem.geometry.car import analyse
+class Quick(Bend):
+    def room(self, values): return {{}}
+search.ready = lambda file: Quick(analyse(known_solids.build().mesh, unit="m"), tolerance=0.5)
+search.main([{str(tmp_path / 'one.json')!r}, "--shapes", "2", "--through", "{sys.executable} {tmp_path / 'sleep.py'}"])
+""")
+    (tmp_path / "sleep.py").write_text(f"import os, pathlib, time\npathlib.Path({str(tmp_path / 'pid')!r}).write_text(str(os.getpid()))\ntime.sleep(60)")
+    job = subprocess.Popen([sys.executable, str(program)], env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+    until = time.monotonic() + 60
+    while not (tmp_path / "pid").exists() or not (tmp_path / "pid").read_text():
+        assert job.poll() is None and time.monotonic() < until
+        time.sleep(0.1)
+    job.send_signal(which)
+    assert job.wait(20) == 128 + which
+    time.sleep(0.3)
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "pid").read_text()), 0)
+    assert not list(tmp_path.glob("one.order*")) and not list(tmp_path.glob("one.answer*"))
+
+
+def test_signals_are_put_back_and_what_nohup_ignores_stays_ignored():
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN), signal.getsignal(signal.SIGTERM)
+    try:
+        with shape_search.stoppable():
+            assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN and signal.getsignal(signal.SIGTERM) != before[1]
+        assert signal.getsignal(signal.SIGTERM) == before[1]
+    finally:
+        signal.signal(signal.SIGHUP, before[0])
+
+
+def test_the_tag_knows_everything_that_changes_a_reading(monkeypatch):
+    """Constants, the setting of a flight and every file that the solver runs through; but not a word of explanation."""
+    from sim4stem.cfd import sparse, sparse_checks, tunnel
+    first, read = shape_search.solver(), shape_search.Path.read_text
+    for module, name in ((sparse_checks, "TRAIL"), (sparse_checks, "WHEELBASE"), (tunnel, "AIR_VISCOSITY"), (shape_search, "SPEED"), (shape_search, "SETTLE"), (shape_search, "AVERAGED")):
+        with monkeypatch.context() as patch:
+            patch.setattr(module, name, 1.01 * getattr(module, name))
+            assert shape_search.solver() != first
+    for name in ("sparse.py", "sparse.metal", "kernels.metal", "lattice.py", "surface.py"):
+        comment, code = ("// a word\n", "float extra;\n") if name.endswith("metal") else ("# a word\n", "extra = 1\n")
+        for added, same in ((comment, True), (code, False)):
+            with monkeypatch.context() as patch:
+                patch.setattr(shape_search.Path, "read_text", lambda path, *rest: read(path, *rest) + (added if path.name == name else ""))
+                assert (shape_search.solver() == first) == same
+    assert "kernels.metal" in shape_search.Path(sparse.__file__).read_text()                    # the file that was once forgotten
+
+
+def test_another_car_needs_another_file(bent, flown, tmp_path):
+    path = tmp_path / "car.json"
+    path.write_text(json.dumps(flown.data))
+    other = copy.copy(bent)
+    other.identity = "another"
+    with pytest.raises(ValueError, match="another car"):
+        Log(path, other)
+
+
+def test_two_searches_in_one_folder_do_not_meet(loose, tmp_path):
+    """The first waits in its queue while the second flies another shape: each gets its own answer."""
+    copy_, slow = copy.copy(loose), flights(tmp_path, "time.sleep(1.5)\nassert json.loads(order.read_text()) == given\nanswer.write_text(json.dumps(reading))")
+    found = {}
+
+    def one(name, bend, values):
+        found[name] = shape_search.fly(bend, values, through=slow, file=tmp_path / "f" / f"{name}.json")
+    other = {**loose.first, "nose": -1.0}
+    threads = [threading.Thread(target=one, args=row) for row in (("a", loose, loose.first), ("b", copy_, other))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert set(found) == {"a", "b"} and sorted(path.name for path in (tmp_path / "f").iterdir()) == ["a.bend.pkl", "b.bend.pkl"]
+
+
+def test_the_whole_car_is_checked_against_the_rules(bent, tmp_path):
+    """A higher underside is allowed, and the report shows the clearance that it changes. Sides 3 mm wider come too close to the rear wheels of this car."""
+    log = Log(tmp_path / "check.json", bent, start=4, tag="one")
+    shape_search.explore(log, 1, formula, quiet)
+    shape_search.attempt(log, {"side_floor": 4.0}, formula, quiet)
+    text = shape_search.check(log, 2)
+    assert "No rule that is measured is worse" in text and "T5.3" not in text
+    log.shapes[1]["values"] = {**bent.first, "side_width": 3.0}
+    assert "WORSE THAN YOUR CAR: T7.9.3" in shape_search.check(log, 2) and "outside" in shape_search.check(log, 2)
+    with pytest.raises(ValueError, match="shapes 1 to 2"):
+        shape_search.check(log, 3)
 
 
 def test_a_search_needs_a_number_of_shapes(tmp_path):

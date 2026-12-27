@@ -37,7 +37,7 @@ from .mesh import Mesh, merged
 
 KEPT = ("wheel", "axle", "halo", "helmet")      # words in the names of parts that never change; line guides and the cartridge are found by shape
 WALL = 3.2                  # mm round the chamber that stay as they are: the rule asks for 3
-LEAST = 0.2                 # smallest det of the Jacobian: no place is squeezed to less than a fifth
+LEAST = 0.2                 # smallest det of the Jacobian: no place on or near the car is squeezed to less than a fifth
 TOLERANCE = 0.02            # mm between a bent edge and the straight one that stands for it
 PIECE = 200_000             # edges or faces worked on at once, for the sake of memory
 
@@ -173,6 +173,7 @@ class Bend:
 
     def __init__(self, car, sliders=SLIDERS, density=None, tolerance=TOLERANCE):
         self.sliders, self.marks = sliders, Marks.of(car)
+        self.identity = hashlib.sha256(b"".join(body.mesh.vertices.tobytes() for body in car.bodies)).hexdigest()[:12]
         self.limits = {name: (one.low, one.high) for name, one in sliders.items()}
         self.first = dict.fromkeys(sliders, 0.0)
         self._axis = np.array([one.axis for one in sliders.values()])
@@ -199,9 +200,11 @@ class Bend:
 
     def _weigh(self, density):
         """Densities in g/cm3 by body name or role, "*" for the rest. They play no part in anything but the mass."""
-        density, bodies = density or {}, self.car.bodies
-        self.density = {k: density.get(bodies[k].name, density.get(bodies[k].role, density.get("*", 0.0))) for k in self.moved}
-        self._grams = sum(self.density[k] * self._volumes[k] for k in self.moved)
+        self._names = {k: (self.car.bodies[k].name, self.car.bodies[k].role) for k in self.moved}
+        self._grams = self._table(density or {})
+
+    def _table(self, density):
+        return sum(next((density[word] for word in (*names, "*") if word in density), 0.0) * self._volumes[k] for k, names in self._names.items())
 
     # --- a file to be ready, and out of memory ------------------------------------------------
 
@@ -317,7 +320,7 @@ class Bend:
         return np.stack([np.stack(np.gradient(np.broadcast_to(one.share(self.marks, x, y, z), full).astype(np.float32))).reshape(3, -1) for one in self.sliders.values()])
 
     def squeeze(self, values):
-        """The smallest det of the Jacobian: how much of its volume the most squeezed place keeps."""
+        """The smallest det of the Jacobian, up to 5 mm beside and 10 mm above the car: how much of its volume the most squeezed place keeps."""
         numbers = self._numbers(values).astype(np.float32)
         jacobian = np.stack([np.tensordot(numbers[self._axis == axis], self._slopes[self._axis == axis], 1) for axis in range(3)])
         jacobian += np.eye(3, dtype=np.float32)[:, :, None]
@@ -340,11 +343,12 @@ class Bend:
                     table[:, j, i] += [np.einsum("ij,ij->", x, turned) / 6 for x in corners[0]]
         return table
 
-    def grams(self, values):
-        """What the bent parts gain in mass with their densities, g. `values` may hold arrays."""
+    def grams(self, values, density=None):
+        """What the bent parts gain in mass, g, with their densities or with others. `values` may hold arrays."""
+        table = self._grams if density is None else self._table(density)
         numbers = [np.stack([np.ones_like(np.asarray(next(iter(values.values())), float)),
                              *(np.asarray(values[name], float) for name, axis in zip(self.sliders, self._axis) if axis == wanted)]) for wanted in range(3)]
-        return np.einsum("i...,j...,k...,ijk->...", *numbers, self._grams) - self._grams[0, 0, 0]
+        return np.einsum("i...,j...,k...,ijk->...", *numbers, table) - table[0, 0, 0]
 
     def _measured(self, values):
         """{rule: how far inside its limits, in its own unit} for what moved and the wheels. The chamber cannot change, so it is left out."""

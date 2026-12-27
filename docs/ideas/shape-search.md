@@ -6,9 +6,9 @@
 .venv/bin/python -m sim4stem.analysis.search --shapes 40 --repeats 3 --try side_floor=5,back_height=-5,tail_length=-5 --prove 2
 ```
 
-This starts the search or goes on with it. Everything is kept in `out/search/the-car.json`, which is written anew after every flight, so it can be stopped at any second (ctrl-C) and loses one flight at most. Without options the command prints what is known so far. `--try` flies one shape of your own choice, and the search learns from it too. The file describes a private car: leave it in `out/`, which git ignores.
+This starts the search or goes on with it. Everything is kept in `out/search/the-car.json`, which is written anew after every flight, so it can be stopped at any second (ctrl-C) and loses one flight at most. Without options the command prints what is known so far. `--try` flies one shape of your own choice, and the search learns from it too. `--check 7` measures every rule on the whole of shape 7, in a minute or two and without a flight: do that before anyone cuts it. The file describes a private car: leave it in `out/`, which git ignores.
 
-**It can be left alone for a night.** A flight that fails is tried once more after a pause, and then its shape is passed over. Four failed flights in a row end the search with a message. A flight that the GPU's queue holds still is waited for. Two searches cannot use the same file. This was rehearsed with made-up flights: one in twelve crashed, and the program was killed five times on the way.
+**It can be left alone for a night.** A flight that fails is tried once more after a pause, and then its shape is passed over. Four failed flights in a row end the search with a message. A flight that the GPU's queue holds still is waited for. Two searches cannot use the same file. Closing the terminal or ending the program ends its flight too. This was rehearsed with made-up flights: one in twelve crashed, and the program was killed on the way, five times and in three different ways.
 
 ## What it may change
 
@@ -57,11 +57,14 @@ So 1 mm cells can follow what a bend does to the wheels and the body. What they 
 
 ## What counts as faster
 
-- **Time by the air and time by mass are shown apart,** in every line. The mass part is as certain as the densities; the air part is what the flights are for. Below 48.0 g the car carries ballast, so nothing more is won there.
-- **Only the ratio** of the drag to that of the car itself counts, on the same grid and by the same solver. If the solver's files change, the shapes are kept and flown again. A new weight or new limits of the sliders cost no flight.
-- **Lift of the front axle.** The simulation says that the car's front wheels leave the track at about 25 m/s. That needs about two thirds of the computed lift, and the solver's lift has not been checked against any measurement. To be safe, every flight keeps the lift and the load on both axles, and a shape with more front lift than the car has is marked and never chosen, however little drag it has.
-- **Errors.** Until flights show better, a repeated flight is assumed to scatter by 1 % and 1 mm cells to misjudge a shape by 3 %. The second number comes from another car in an older solver. Three flights of the car itself, one with the grid moved by half a cell, and the proof correct both.
-- **Proof.** `--prove 2` flies the car and the two best shapes twice each in 0.5 mm cells. Only a gain there of more than twice its error is called one. Two flights in 0.5 mm cells still do not say how much finer cells would change it.
+- **Time by the air and time by mass are shown apart.** The air part is what the flights are for. The mass part is as uncertain as the densities, so it is given twice: with the assumed ones, and as if every part that bends were as light as the body block. For `tail_length` at its shortest that is 22 ms or 5 ms. Scales decide this, not the wind tunnel. Below 48.0 g the car carries ballast, so nothing more is won there.
+- **Only the ratio** of the drag to that of the car itself counts, on the same grid and by the same solver. If anything changes that a reading depends on, in the solver or in the settings of a flight, the shapes are kept and flown again. A new weight, new limits of the sliders or a new comment in the code cost no flight. Another 3D file needs another search file.
+- **Lift of the front axle.** The simulation says that the car's front wheels leave the track at about 25 m/s. That needs about two thirds of the computed lift, and the solver's lift has not been checked against any measurement. To be safe, every flight keeps the lift and the load on both axles.
+  - A coasting car slows down, and that presses its nose down by 0.177 times its drag (moments of `models/car.py`). So a shape with less drag also gets less of that help, and it is counted.
+  - One flight knows the front lift to 0.4 cm² (assumed, and corrected by the repeats). A shape that lifts more than the car by over twice the error of the difference is marked MORE and never chosen, however little drag it has. In between, the report says that it cannot tell.
+- **No place is flown twice alike.** Shapes whose sliders all lie within 3 % of their range count as one. If the model asks for such a place again, it is flown once more with other disturbances and the grid moved by half a cell, and then never again.
+- **Errors.** A repeated flight is assumed to scatter by 1 % and 1 mm cells to misjudge a shape by 3 %. The second number comes from another car in an older solver. Repeats of the car itself and the proof correct both as they come in.
+- **Proof.** `--prove 2` flies the car and the two best shapes twice each in 0.5 mm cells, the second time with the grid moved by half a cell. 0.5 mm cells are not exact either: they are **assumed** to misjudge a shape by half as much as 1 mm cells do, 1.5 %. No finer flight of a bent shape has tested that. A gain by the air is called proven only if it is more than twice the error with all of this in it, which takes about 4 % less drag. If the fine cells were wrong by 3 %, it would take 6 %.
 
 ## How long a full search takes
 
@@ -69,7 +72,7 @@ One flight in 1 mm cells takes **2 minutes on a free computer** (measured: 122 s
 
 | Step | Flights | Time |
 |---|---:|---:|
-| The car itself, two more flights of it, 39 shapes | 42 | about 1.8 hours |
+| The car itself, two more flights of it, 39 flights of shapes | 42 | about 1.8 hours |
 | Proof: the car and two shapes, twice each | 6 | about 1.8 hours |
 | All | 48 | **about 3.5 hours** |
 
@@ -77,7 +80,13 @@ These are times on a free computer; count on twice as much beside other work. Th
 
 A 1 mm flight needs up to 1.9 GB of memory while it starts (measured) and about 0.7 GB in the air. A 0.5 mm flight needs about as much while it starts (1.6 GB measured) and about 2 GB in the air (estimated: its buffers on the GPU alone are 1.5 GB). The search itself needs up to 1.1 GB between flights and under 0.1 GB during one.
 
-**What 40 shapes can find.** With a made-up drag and mass whose best shape is known (67 ms faster), 40 shapes found 65 to 66 ms of it in five tries, and the 17 before the model took over found 39 to 56. A real car is less smooth than the made-up one, so expect less.
+**What 40 flights can find,** with a made-up car whose true drag is known:
+
+- With a strong and smooth drag (best shape 67 ms faster, by air and mass) they found 65 to 66 ms in four tries out of four. The spread start alone found 39 to 56.
+- With a weak drag, 0.8 % of scatter and 1 mm cells that misjudge by up to 2 %, the two shapes it chose were truly 30 to 33 ms faster in four tries. One made by hand was 30.5 and the best of 1,500 random ones 32.4.
+- A rehearsal had shown a fault first: the model was told the 3 % of the grid as noise, took differences of 7 % for chance, and proposed shapes that were slower than the one made by hand (26 to 30 ms). Now it is told only the scatter of a repeat. The error of the grid is still in the error of every gain.
+
+A real car is less smooth than these, so expect less.
 
 ## State on 27 December 2026, before the night
 
@@ -91,4 +100,4 @@ Three flights in 1 mm cells, none in 0.5 mm cells:
 
 - **The car differs from itself by 1.4 %.** No difference in drag smaller than about 3 % means anything at 1 mm, even before the error of the grid.
 - **The lower nose changes the drag by less than that scatter.** It takes 0.9 cm² off the lift of the front axle, 12 %, where the two flights of the car differ by 0.3. That makes it the first thing to prove in finer cells, not a result.
-- **No gain is claimed.** Nothing has been flown in 0.5 mm cells, and the evenly spread start has not begun. These flights stay valid with the new weight and the new sliders.
+- **No gain is claimed.** Nothing has been flown in 0.5 mm cells, and the evenly spread start has not begun. The outer wheel discs turned with the wheels in all three; in the CAD file they sit on the axles and stand still. The solver will let them stand (`cfd-sparse.md`), which changes its tag, so all three are flown again.

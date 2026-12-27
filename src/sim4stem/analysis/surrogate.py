@@ -16,7 +16,9 @@
                 if it is refused, the models learn from it and the next best is asked
     spare       some limits show only in a reading, such as lift. How much room it left is told with the reading and
                 learnt by one more model; the gain is multiplied by the chance that it is not below zero, and a place
-                where it was below zero is never the best
+                where it was below zero by more than twice its error is never the best
+    copies      a place closer than `apart` to one already read is that place. It is asked for once more, not twice:
+                on a limit or a flat bottom the same place would else be asked for again and again
 
 Places are in the unit cube. The search asks for the largest expected gain in the units of a `cost(x, f)`, so
 whatever is known exactly (a mass) needs no learning.
@@ -115,9 +117,12 @@ class Search:
     variance: list = field(default_factory=list)
     refused: list = field(default_factory=list)
     spare: list = field(default_factory=list)
+    looks: list = field(default_factory=list)
+    apart: float = 0.0
 
-    def tell(self, place, value, variance, spare=(np.inf, 1.0)):
-        """`spare` is (the room left under a limit that only a reading shows, its variance)."""
+    def tell(self, place, value, variance, spare=(np.inf, 1.0), looks=1):
+        """`spare` is (the room left under a limit that only a reading shows, its variance), `looks` how many readings `value` is the mean of."""
+        self.looks.append(looks)
         self.x.append(np.asarray(place, float)), self.y.append(float(value)), self.variance.append(float(variance)), self.spare.append(spare)
 
     @property
@@ -156,7 +161,7 @@ class Search:
 
     def best(self, model):
         """The place already read whose cost the model puts lowest among those with room to spare, and that cost."""
-        places = np.unique(np.array(self.x)[[left >= 0 for left, _ in self.spare]], axis=0)
+        places = np.unique(np.array(self.x)[[left >= -2 * variance ** 0.5 for left, variance in self.spare]], axis=0)
         places = places if len(places) else self.places
         cost = self.costs(model, places)[0]
         return places[np.argmin(cost)], float(cost.min())
@@ -186,8 +191,13 @@ class Search:
             top = places[np.argsort(-gain * chances(places))[:20]]
             closer = np.clip(np.repeat(top, self.pool // 60, axis=0) + width * random.standard_normal((20 * (self.pool // 60), self.dimensions)), 0, 1)
             places, gain = np.concatenate([places, closer]), np.concatenate([gain, gains(closer)])
+        beside = cdist(places, np.array(self.x), "chebyshev") < self.apart
+        gain = np.where(beside[:, np.array(self.looks) > 1].any(axis=1), 0.0, gain)
         for _ in range(30):
-            place = places[np.argmax(gain * chances(places))]
+            pick = np.argmax(gain * chances(places))
+            if beside[pick].any():
+                return self.x[int(np.argmin(np.abs(np.array(self.x) - places[pick]).max(axis=1)))]
+            place = places[pick]
             if self.allowed(place):
                 return place
             self.refused.append(place)
