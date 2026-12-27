@@ -2,6 +2,7 @@
 """Pictures of the air as measurements: what is drawn must be where the data says and in the colour of its scale."""
 
 from pathlib import Path
+import shutil
 
 import numpy as np
 import pytest
@@ -319,3 +320,22 @@ def test_the_wedge_under_a_wheel_carries_no_pressure(tmp_path):
     cp = pictures.even_pressure(pictures.Case(tmp_path, "a", tmp_path, tmp_path))
     low = both[:, 2] < pictures.SHUT
     assert np.isnan(cp[:len(ball)]).tolist() == low[:len(ball)].tolist() and low.any() and cp[len(ball):] == pytest.approx(0.3)
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_the_film_its_poster_and_its_preview_are_put_together(tmp_path):
+    from PIL import Image
+    frames = [tmp_path / f"{k}.jpg" for k in range(26)]
+    for k, frame in enumerate(frames):
+        Image.fromarray(np.full((180, 320, 3), 40 + k, np.uint8)).save(frame)
+    (tmp_path / "film_a").mkdir()
+    np.savez(tmp_path / "film_a" / "0000.npz", apart=1 / (24 * 500), low=np.array([-0.1, 0, 0]), cell=1e-3, loss=np.zeros((400, 2, 2), np.uint8))
+    np.savez(tmp_path / "flow_a.npz", cell=1e-3, speed=20.0)
+    vertices, faces = sphere()
+    np.savez(tmp_path / "surface_a.npz", vertices=0.1 * vertices, faces=faces, part=0 * faces[:, 0], names=np.array(["ball"]), cp=0 * vertices[:, 0], friction=0 * vertices)
+    assert film.behind(pictures.Case(tmp_path, "a", tmp_path, tmp_path)) == pytest.approx(0.2, abs=2e-3)
+    film.write(pictures.Case(tmp_path, "a", tmp_path, tmp_path), frames, tmp_path, (320, 180))
+    assert film.slowness(pictures.Case(tmp_path, "a", tmp_path, tmp_path)) == pytest.approx(500)
+    with Image.open(tmp_path / "car-film.gif") as short, Image.open(tmp_path / "car-film.jpg") as poster:
+        assert 12 <= short.n_frames <= 14 and short.info["loop"] == 0 and poster.size == (320, 180)
+    assert (tmp_path / "car-film.mp4").read_bytes()[4:8] == b"ftyp"

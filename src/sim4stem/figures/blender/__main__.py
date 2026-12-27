@@ -25,8 +25,9 @@ def main(argv=None):
     parser.add_argument("--samples", type=int, default=256)
     parser.add_argument("--frames", type=int, help="draw at most this many new frames of the film and stop; run again to go on")
     parser.add_argument("--film-width", type=int, default=film.SIZE[0])
-    parser.add_argument("--film-samples", type=int, default=32)
+    parser.add_argument("--film-samples", type=int, default=16)
     parser.add_argument("--instants", type=int, help="only the first so many instants of the film")
+    parser.add_argument("--so-far", action="store_true", help="draw nothing and put the film together from the frames that are there")
     parser.add_argument("--processor", action="store_true", help="draw without the graphics card")
     given = parser.parse_args(argv)
     unknown = [name for name in given.names if name not in drawn]
@@ -45,7 +46,7 @@ def main(argv=None):
             if name in PICTURES:
                 studio.keep(PICTURES[name](case), given.folder / f"car-{name}.jpg")
             else:
-                film.film(case, given.folder, given.frames, (given.film_width, round(given.film_width * 9 / 32) * 2), given.film_samples, given.instants)
+                film.film(case, given.folder, given.frames, (given.film_width, round(given.film_width * 9 / 32) * 2), given.film_samples, given.instants, given.so_far)
             print(f"{name}: {time.time() - start:.0f} s", flush=True)
 
 

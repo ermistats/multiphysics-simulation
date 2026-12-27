@@ -17,7 +17,7 @@ from .pictures import LOSS_SCALE, THICK, thickness
 SIZE, RATE = (1280, 720), 24
 WAY = (((-0.29, -0.39, 0.200), (0.105, 0.0, 0.004), 46.0), ((0.13, -0.60, 0.215), (0.165, 0.0, 0.006), 44.0))      # eye, target and lens at the start and the end
 BATCH = 24              # frames in one run of Blender
-MOST = 15e6             # bytes of the film
+MOST, SHORT = 15e6, 5e6 # bytes of the film and of its preview
 STEP = 2.0              # cells that a ray goes through the cloud at a time: at this size no eye tells it from 1
 
 
@@ -53,15 +53,21 @@ def drawn(frame):
         return False
 
 
-def film(case, folder, most=None, size=SIZE, samples=32, instants=None):
-    """Draw up to `most` missing frames of the first `instants`; with all of them there, write car-film.mp4 and its poster car-film.jpg."""
+def film(case, folder, most=None, size=SIZE, samples=16, instants=None, so_far=False):
+    """Draw up to `most` missing frames of the first `instants`; with all of them there, write car-film.mp4, its poster car-film.jpg and the preview car-film.gif.
+
+    `so_far` draws nothing and puts together the frames up to the first missing one.
+    """
     paths, solid = data.instants(case.folder, case.tag)[:instants], data.only(case.folder, case.tag, "solid")
     if not paths:
         raise FileNotFoundError(f"No instants in {case.folder}/film_{case.tag}.")
     kept = case.scratch / f"film-{case.tag}-{size[0]}"
     kept.mkdir(exist_ok=True)
     frames = [kept / f"{k:04d}.jpg" for k in range(len(paths))]
-    missing = [k for k, frame in enumerate(frames) if not drawn(frame)][:most]
+    missing = [k for k, frame in enumerate(frames) if not drawn(frame)]
+    if so_far:
+        return write(case, frames[:missing[0]] if missing else frames, Path(folder), size)
+    missing = missing[:most]
     for start in range(0, len(missing), BATCH):
         batch, began = missing[start:start + BATCH], time.time()
         stand = studio.Set(case.scratch / "film-set", case.painted, size=size, samples=samples, noise=0.03, volume_step=STEP, format="JPEG", device=case.device)
@@ -82,12 +88,18 @@ def slowness(case):
     return 1 / (RATE * apart) if apart else 0.0
 
 
+def behind(case):
+    """How far the instants reach behind the car, m. There the wake is cut off; it does not end."""
+    with np.load(data.instants(case.folder, case.tag)[0]) as held:
+        return float(held["low"][0] + held["cell"] * held["loss" if "loss" in held else "pressure"].shape[0] - case.car.vertices[:, 0].max())
+
+
 def write(case, frames, folder, size):
     slow = slowness(case)
-    note = case.facts(f"{slow:,.0f} times slower than life" if slow else "Instant by instant", ground="")
+    note = case.facts((f"{slow:,.0f} times slower than life" if slow else "Instant by instant") + f"; the data ends {100 * behind(case):.0f} cm behind the car", ground="")
     text = studio.words(size, "The wake in slow motion", note, [LOSS_SCALE], large=1.4)
     film = folder / "car-film.mp4"
-    for rate in (18, 20, 22, 24, 26, 28):
+    for rate in (14, 16, 18, 20, 22, 24, 26, 28):
         pipe = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}", "-r", str(RATE), "-i", "-",
                                  "-c:v", "libx264", "-preset", "slow", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-crf", str(rate), str(film)], stdin=subprocess.PIPE)
         for frame in frames:
@@ -100,3 +112,16 @@ def write(case, frames, folder, size):
             break
     print(f"{film}  {film.stat().st_size / 1e6:.1f} MB, {len(frames) / RATE:.1f} s", flush=True)
     studio.keep(studio.lay(studio.load(frames[len(frames) // 2]), text), folder / "car-film.jpg")
+    preview(film, folder / "car-film.gif", len(frames) / RATE)
+
+
+def preview(film, path, seconds):
+    """A silent loop for pages that do not play a film: from its middle, as long and as wide as SHORT allows."""
+    for long, wide in ((5, 800), (5, 720), (4, 720), (4, 640), (4, 560), (3, 560), (3, 480)):
+        long = min(long, seconds)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{(seconds - long) / 2:.3f}", "-t", f"{long:.3f}", "-i", str(film), "-vf",
+                        f"fps=12,scale={wide}:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];"
+                        "[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle", "-loop", "0", str(path)], check=True)
+        if path.stat().st_size < SHORT:
+            break
+    print(f"{path}  {path.stat().st_size / 1e6:.1f} MB, {long:g} s, {wide} px", flush=True)

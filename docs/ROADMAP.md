@@ -54,7 +54,7 @@ Tests 1 to 3 fit in one session. Before any of them: put the car, one front and 
 | 9 | **Shape search on the real car** | The search itself is built (`analysis/surrogate.py`: it learns from each flight and picks the next). It must bend the real car's surface instead of a generator's dimensions, and fly in the fine solver | M |
 | 10 | ~~The 3D wind tunnel in the browser~~ **Done** (`web/`) | The same scheme as the Metal solver, and as fast: drag agrees to 0.03 % on the same grid. For pictures and for comparing shapes. It is not in the website yet | |
 | 11 | **The fine wind tunnel, last steps** (`cfd/sparse.py`) | Built and reviewed: cells only where the surface is, walls at their true place from the CAD file. Left: 0.25 mm cells on the whole surface, the car-like body with the repaired joins (target 0.412), the long cylinder with some turbulence in the wind | M |
-| 12 | **Pictures and films in Blender** | The real car in its own paint with the simulated air round it | M |
+| 12 | ~~Pictures and films in Blender~~ **Done** (`figures/blender/`) | Ten pictures and a film of the real car in its own paint with the simulated air round it, all from the flight with 0.25 mm cells | |
 
 ## Not worth doing
 

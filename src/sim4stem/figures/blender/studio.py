@@ -23,7 +23,7 @@ START = "import sys; sys.path.insert(0, sys.argv[sys.argv.index('--') + 1]); imp
 
 
 THREADS = 6                                                     # of the processor, when it draws: half of this machine's
-ROOM = 3.0e9                                                    # bytes that must stay free on the disk
+ROOM = 1.5e9                                                    # bytes that must stay free on the disk
 
 
 def room(folder):

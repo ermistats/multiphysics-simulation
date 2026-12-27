@@ -8,6 +8,10 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 **The air round a real car.** The car comes straight from its CAD file: 17 parts, wheels rolling on a moving road, 20 m/s. The air is solved on the GPU with a lattice Boltzmann method and drawn in Blender. The cells are 0.25 mm on the wings, the line guides and the sharp edges and 0.5 mm on the rest of the surface. The drag area is 16.5 cm², more than half of it from the wheels. How far to trust that number is in [docs/ideas/cfd-sparse.md](docs/ideas/cfd-sparse.md).
 
+[![The wake in slow motion](docs/images/car-film.gif)](docs/images/car-film.mp4)
+
+The wake, 521 times slower than life; every frame is one instant of the simulation. Click for the whole film.
+
 ![The car taken apart, with the drag of each part](docs/images/car-parts.jpg)
 
 ![Where along the car the drag arises](docs/images/car-along.jpg)
