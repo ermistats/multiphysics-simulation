@@ -7,7 +7,8 @@ fine wind tunnel (cfd/sparse.py), learns from all flights so far (surrogate.py) 
     refused     a shape that folds, or that makes any result of geometry/rules.py worse than its limit or than the
                 car has it now. A refused shape is never flown
     learnt      CdA in cells of 1 mm. The variance of a reading is that of a repeated flight plus that of the grid
-    mass        that of models/car.py + density * change of volume, never below 48.0 g: a lighter car carries ballast. Assumed densities
+    mass        that of models/car.py + density * change of volume, never below 48.0 g: a lighter car carries ballast. The densities
+                are assumed. The mass is worked out anew each time, so weighing the car again costs no flight
     cost        finish time of the race with  CdA = START_CDA * CdA(shape) / CdA(your car). The solver reads high, so
                 only the ratio on the same grid and by the same solver is used. A change of the solver's files starts the
                 readings anew: the shapes are kept and flown again
@@ -16,18 +17,22 @@ fine wind tunnel (cfd/sparse.py), learns from all flights so far (surrogate.py) 
     repeats     your car once more with other small disturbances and the grid moved by half a cell: what a ratio cannot tell
     proof       your car and the best shapes again in cells of 0.5 mm. Only this decides what is a gain
 
-The file is rewritten after every flight, so the program can be stopped at any second and loses at most one flight.
+The file is rewritten after every flight, so the program can be stopped at any second and loses at most one flight. A flight that
+fails is tried once more after a pause, then its shape is passed over; only FAILURES in a row end the search. Limits of the
+sliders may be changed at any time: what was flown stays, unless a slider that it uses now does something else.
 It holds shapes of a private car: keep it in out/, which git ignores.
 """
 
 import argparse
+import contextlib
 from dataclasses import dataclass
+import fcntl
 import hashlib
 import inspect
 import json
 import os
 from pathlib import Path
-import pickle
+import resource
 import shlex
 import signal
 import subprocess
@@ -52,10 +57,16 @@ REPEAT_ERROR = 0.01         # share of CdA by which a repeated flight differs. A
 SETTLE, AVERAGED = 4.0, 6.0 # car lengths of air before the average and in it
 START = 16                  # shapes spread evenly before the model chooses
 SPEED = 20.0                # m/s
+FAILURES = 4                # failed flights in a row after which something is wrong with more than a shape
+PAUSE = 60                  # s after a failed flight, four times as long after each further one: a full disk or memory may clear
 
 
 class Stopped(RuntimeError):
-    """A flight that did not end: the queue closed, or somebody stopped it. The file is as it was."""
+    """No flight can be made: the queue has closed, or flight after flight fails. The file is as it was."""
+
+
+class Failed(RuntimeError):
+    """One flight ended without a reading."""
 
 
 # --- the wind tunnel ----------------------------------------------------------------------
@@ -81,9 +92,11 @@ def flight(order):
     """One reading of the body in the file `order`, in cm2: CdA, the error of its time average, each part's share, the mean of each car length, and the lift."""
     from ..cfd.sparse import axle_loads
     from ..cfd.sparse_checks import WHEELBASE
-    began, now = time.time(), solver()
-    with open(order, "rb") as held:                                     # written by fly() a moment ago
-        body, cell_mm, seed, shift = pickle.load(held)
+    from ..cfd.surface import car_body
+    from ..geometry.bend import Bend
+    began, now, given = time.time(), solver(), json.loads(Path(order).read_text())
+    cell_mm, seed, shift = given["cell_mm"], given["seed"], given["shift"]
+    body = car_body(Bend.read(given["car"]).shape(given["values"]), SPEED)
     air = tunnel(body, cell_mm, seed, shift)
     print(f"{cell_mm:g} mm, {sum(level.fluid_cells for level in air.lattice.levels) / 1e6:.2f} M cells, {air.lattice.work * air.strides_per_length:.2e} updates per car length", flush=True)
     air.run(SETTLE)
@@ -93,31 +106,37 @@ def flight(order):
         loads.append(axle_loads(air.reading(AVERAGED / 3), 0.0, WHEELBASE))
     reading, front = air.reading(AVERAGED), -1e4 * np.array(loads)[:, 0]
     lengths, drag, _ = air.history()
-    return {"solver": now, "cell_mm": cell_mm, "seed": seed, "shift": shift, "cda": round(1e4 * reading.drag_area, 4), "error": round(1e4 * reading.drag_area_error, 4),
+    return {"values": given["values"], "solver": now, "cell_mm": cell_mm, "seed": seed, "shift": shift, "cda": round(1e4 * reading.drag_area, 4), "error": round(1e4 * reading.drag_area_error, 4),
             "lift": round(1e4 * reading.lift_area, 3), "front_lift": round(float(front.mean()), 3), "rear_lift": round(float(1e4 * reading.lift_area - front.mean()), 3), "front_lift_error": round(float(front.std(ddof=1) / 3 ** 0.5), 3),
             "parts": {name: round(float(1e4 * area[0]), 3) for name, area in zip(reading.names, reading.area)},
-            "course": [round(float(1e4 * part.mean()), 2) for part in np.array_split(drag, round(lengths[-1]))], "gpu_seconds": round(air.seconds), "seconds": round(time.time() - began)}
+            "course": [round(float(1e4 * part.mean()), 2) for part in np.array_split(drag, round(lengths[-1]))], "gpu_seconds": round(air.seconds), "seconds": round(time.time() - began),
+            "memory_gb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1e9 if sys.platform == "darwin" else 1e6), 2)}
 
 
 def fly(bend, values, cell_mm=COARSE, seed=0, shift=0.0, through=(), folder=FILE.parent):
     """flight() in a process of its own, started with the command `through` (a queue, for example). The car is out of this one's memory meanwhile."""
-    from ..cfd.surface import car_body
-    order, answer = Path(folder) / "order.pkl", Path(folder) / "answer.json"        # always the same names: a stopped flight leaves no pile
+    order, answer = Path(folder) / "search-flight-order.json", Path(folder) / "search-flight-answer.json"      # always the same: a stopped flight leaves no pile
     order.parent.mkdir(parents=True, exist_ok=True)
+    if bend.file is None:
+        bend.keep(Path(folder) / "bend.pkl")
     answer.unlink(missing_ok=True)
+    order.write_text(json.dumps({"car": str(bend.file), "values": values, "cell_mm": cell_mm, "seed": seed, "shift": shift}))
     try:
-        with order.open("wb") as out:
-            pickle.dump((car_body(bend.shape(values), SPEED), cell_mm, seed, shift), out)
-        with bend.aside(Path(folder) / "aside.pkl"):
+        with bend.aside():
             job = subprocess.Popen([*through, sys.executable, "-m", "sim4stem.analysis.search", "--flight", str(order), str(answer)], start_new_session=True)
             try:
                 code = job.wait()
             except BaseException:                                                   # whoever stops the search stops the flight and its place in the queue too
                 os.killpg(job.pid, signal.SIGTERM)
                 raise
+        if code == 75:
+            raise Stopped("the queue takes no more jobs")
         if code or not answer.exists():
-            raise Stopped(f"the flight ended with code {code}" + (": the queue takes no more jobs" if code == 75 else ""))
-        return json.loads(answer.read_text())
+            raise Failed(f"code {code}")
+        reading = json.loads(answer.read_text())
+        if [reading.pop("values"), reading["cell_mm"], reading["seed"], reading["shift"]] != [values, cell_mm, seed, shift]:
+            raise Failed("it answered for another shape")                           # one that an earlier, killed search had left behind
+        return reading
     finally:
         order.unlink(missing_ok=True)
         answer.unlink(missing_ok=True)
@@ -139,18 +158,40 @@ def pooled(assumed, worth, values):
 
 # --- the file and the loop ----------------------------------------------------------------
 
+@contextlib.contextmanager
+def alone(path):
+    """Nobody else may search in this file meanwhile. The system lets go of the lock however this process ends."""
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    with Path(path).with_suffix(".lock").open("w") as held:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError(f"Another search is running in {path}.") from None
+        yield
+
+
 class Log:
     """The search file: the limits, and every shape with its readings. `bend` is a geometry.bend.Bend."""
 
     def __init__(self, path, bend, start=START, seed=1, tag=None):
-        self.path, self.bend = Path(path), bend
-        limits = {name: list(ends) for name, ends in bend.limits.items()}
+        self.path, self.bend, self.in_a_row = Path(path), bend, 0
+        self.data = {"limits": {}, "sliders": {}, "cell_mm": COARSE, "solver": tag, "start": start, "seed": seed, "refused": [], "shapes": [], "rooms": {}, "set_aside": []}
         if self.path.exists():
-            self.data = json.loads(self.path.read_text())
-            if self.data["limits"] != limits:
-                raise ValueError(f"{self.path} is a search with other sliders or limits.")
-        else:
-            self.data = {"limits": limits, "cell_mm": COARSE, "solver": tag, "start": start, "seed": seed, "refused": [], "shapes": [], "rooms": {}}
+            self.data.update(json.loads(self.path.read_text()))
+            self._adopt()
+        self.data["limits"] = {name: list(ends) for name, ends in bend.limits.items()}
+        self.data["sliders"] = {name: bend.marks_of(name) for name in bend.limits}
+
+    def _adopt(self):
+        """Take over a file whose sliders had other limits or were others. A shape stays if every slider that it moves still does the same."""
+        now = {name: self.bend.marks_of(name) for name in self.bend.limits}
+        if now == self.data["sliders"]:
+            return
+        same = {name for name in now if now[name] == self.data["sliders"].get(name)}
+        kept = [all(name in same or not value for name, value in shape["values"].items()) for shape in self.shapes]
+        self.data["set_aside"] += [shape for shape, stays in zip(self.shapes, kept) if not stays]
+        self.data["shapes"] = [{**shape, "values": {name: shape["values"].get(name, 0.0) for name in now}} for shape, stays in zip(self.shapes, kept) if stays]
+        self.data["refused"], self.data["rooms"] = [], {}
 
     @property
     def shapes(self):
@@ -159,8 +200,17 @@ class Log:
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fresh = self.path.with_suffix(".part")
-        fresh.write_text(json.dumps(self.data, indent=1) + "\n")
+        for shape in self.shapes:                               # for the reader of the file: the program does not use it
+            shape["mass_g"] = round(self.mass(shape), 3)
+        with fresh.open("w") as out:
+            out.write(json.dumps(self.data, indent=1) + "\n")
+            out.flush()
+            os.fsync(out.fileno())                              # so that a power cut leaves the old file or the new one
         fresh.replace(self.path)
+
+    def mass(self, shape):
+        """g, from today's weight of the car and today's densities."""
+        return CAR.mass_g + float(self.bend.grams(shape["values"]))
 
     def take(self, shape, reading, say=print):
         """Keep a reading. False if it was made by another solver than those before it, which then no longer count."""
@@ -171,6 +221,14 @@ class Log:
         shape["readings"].append(reading)
         self.save()
         return same
+
+    def failed(self, shape, cell_mm=None):
+        """How often a flight of a shape on one grid has failed with the solver of this file."""
+        return shape.get("failed", {}).get(f"{cell_mm or self.data['cell_mm']:g} {self.data['solver']}", 0)
+
+    def given_up(self, shape, cell_mm=None):
+        """Whether a shape is passed over. The car itself never is: without it nothing can be compared."""
+        return shape is not self.shapes[0] and self.failed(shape, cell_mm) >= 2
 
     def runs(self, shape, cell_mm=None):
         """The readings of a shape on one grid by the solver of this file."""
@@ -220,9 +278,12 @@ class Log:
 
         def limits(place):
             values = bend.values(place)
-            key, rooms = ",".join(f"{value:g}" for value in values.values()), self.data["rooms"]
+            if any(one["values"] == values and self.given_up(one) for one in self.shapes):
+                return {"its flight failed twice": -1.0}
+            key, rooms = ",".join(f"{name}={value:g}" for name, value in values.items() if value), self.data["rooms"]
             if key not in rooms:                            # half a minute for a detailed car, so it is kept in the file. More room than 3 is never asked for
                 rooms[key] = {name: float(np.floor(1e4 * left) / 1e4) for name, left in bend.room(values).items() if left < 3}
+                self.save()
             return rooms[key]
         search = Search(len(bend.limits), self.data["start"], bend.place(bend.first), cost, limits, self.data["seed"],
                         refused=[bend.place(values) for values in self.data["refused"]])
@@ -240,10 +301,34 @@ class Log:
         return [self.flown[k] for k in np.argsort(cost)]
 
 
+def asked(log, shape, cell_mm, seed, shift, flight, say):
+    """Fly a shape and keep the reading. True if it counts; False if the solver has changed, or if the flight failed twice and the shape is passed over."""
+    while True:
+        try:
+            reading = flight(log.bend, shape["values"], cell_mm, seed, shift)
+            log.in_a_row = 0
+            return log.take(shape, reading, say)
+        except Failed as problem:
+            log.in_a_row += 1
+            count, key = shape.setdefault("failed", {}), f"{cell_mm:g} {log.data['solver']}"
+            count[key] = count.get(key, 0) + 1
+            log.save()
+            say(f"A flight of shape {number(log, shape)} failed ({problem}), {log.in_a_row} in a row.", flush=True)
+            if log.in_a_row >= FAILURES:
+                raise Stopped(f"{FAILURES} flights in a row have failed") from problem
+            time.sleep(PAUSE * 4 ** (log.in_a_row - 1))
+            if log.given_up(shape, cell_mm):
+                return False
+
+
+def number(log, shape):
+    return next(k + 1 for k, one in enumerate(log.shapes) if one is shape)
+
+
 def explore(log, shapes, flight=fly, say=print):
     """Fly one shape after another until the file holds this many with a reading by the solver of the file."""
     while len(log.flown) < shapes:
-        shape = next((one for one in log.shapes if not log.runs(one)), None)
+        shape = next((one for one in log.shapes if not log.runs(one) and not log.given_up(one)), None)
         if shape is None:
             search = log.search()
             place, model = search.ask()
@@ -251,9 +336,7 @@ def explore(log, shapes, flight=fly, say=print):
             values, expected = log.bend.values(place), None
             if model is not None:
                 expected = [round(float(v[0]), 4) for v in model.predict(log.bend.place(values)[None])]
-            how = "start" if not log.shapes else "spread" if model is None else "search"
-            shape = _shape(log, how, values, expected)
-            log.save()                                      # with what was refused on the way
+            shape = _added(log, "start" if not log.shapes else "spread" if model is None else "search", values, expected)
         _fly(log, shape, flight, say)
 
 
@@ -267,32 +350,33 @@ def attempt(log, changed, flight=fly, say=print):
         broken = [name for name, left in log.bend.room(values).items() if left < 0]
         if broken:
             raise ValueError(f"{changed} is refused: {', '.join(broken)}.")
-        shape = _shape(log, "by hand", values)
-    if not log.runs(shape):
+        shape = _added(log, "by hand", values)
+    if not log.runs(shape) and not log.given_up(shape):
         _fly(log, shape, flight, say)
 
 
-def _shape(log, how, values, expected=None):
-    return {"how": how, "values": values, "mass_g": round(CAR.mass_g + float(log.bend.grams(values)), 3), "expected": expected, "readings": []}
+def _added(log, how, values, expected=None):
+    """A new shape in the file, kept before it is flown: a search that is stopped now goes on with it."""
+    log.shapes.append({"how": how, "values": values, "expected": expected, "readings": []})
+    log.save()
+    return log.shapes[-1]
 
 
 def _fly(log, shape, flight, say):
-    reading, expected = flight(log.bend, shape["values"], log.data["cell_mm"], 0, 0.0), shape["expected"]
-    if not any(shape is one for one in log.shapes):
-        log.shapes.append(shape)
-    if log.take(shape, reading, say):
-        gain = 1e3 * (seconds(shape["mass_g"], START_CDA * log.drag(shape)[0] / log.drag(log.shapes[0])[0]) - seconds(CAR.mass_g, START_CDA))
-        say(f"{log.shapes.index(shape) + 1:3d} {shape['how']:7s} CdA {reading['cda']:6.2f} +- {reading['error']:.2f} cm2" + (f" (expected {expected[0]:.2f} +- {expected[1]:.2f})" if expected else "")
-            + f"  {shape['mass_g']:.2f} g  {gain:+6.1f} ms  front lift {log.front_lift(shape):+.2f} cm2{' MARKED' * (log.front_lift(shape) > 0)}  {reading.get('seconds', 0)} s  " + ", ".join(f"{name} {value:g}" for name, value in shape["values"].items()), flush=True)
+    if asked(log, shape, log.data["cell_mm"], 0, 0.0, flight, say):
+        found, reading, expected = gain(log, shape), log.runs(shape)[-1], shape["expected"]
+        say(f"{number(log, shape):3d} {shape['how']:7s} CdA {reading['cda']:6.2f} +- {reading['error']:.2f} cm2" + (f" (expected {expected[0]:.2f} +- {expected[1]:.2f})" if expected else "")
+            + f"  {log.mass(shape):.2f} g  by the air {found.air:+.1f}, by mass {found.weight:+.1f}, together {found.total:+.1f} ms  front lift {log.front_lift(shape):+.2f} cm2{' MARKED' * (log.front_lift(shape) > 0)}"
+            + f"  {reading.get('seconds', 0)} s  " + (", ".join(f"{name} {value:g}" for name, value in shape["values"].items() if value) or "your car"), flush=True)
 
 
 def repeat(log, times, flight=fly, say=print):
     """Fly the car itself until it has this many readings, each with other disturbances and the grid moved by half a cell every second time."""
     while log.shapes and len(log.runs(log.shapes[0])) < times:
-        first, number = log.shapes[0], len(log.runs(log.shapes[0]))
-        reading = flight(log.bend, first["values"], log.data["cell_mm"], number, 0.5 * (number % 2))
-        if log.take(first, reading, say):
-            say(f"your car again, disturbance {number}, grid moved by {reading.get('shift', 0):g} cells: CdA {reading['cda']:.2f} cm2", flush=True)
+        first, count = log.shapes[0], len(log.runs(log.shapes[0]))
+        if asked(log, first, log.data["cell_mm"], count, 0.5 * (count % 2), flight, say):
+            reading = log.runs(first)[-1]
+            say(f"your car again, disturbance {count}, grid moved by {reading.get('shift', 0):g} cells: CdA {reading['cda']:.2f} cm2", flush=True)
 
 
 def chosen(log, best=2, apart=0.15):
@@ -311,10 +395,14 @@ def prove(log, which, seeds=(0, 1), flight=fly, say=print):
         for shape in which:
             if any(run["seed"] == seed for run in log.runs(shape, FINE)):
                 continue
-            reading = flight(log.bend, shape["values"], FINE, seed, 0.0)
-            if not log.take(shape, reading, say):
+            if log.given_up(shape, FINE):
+                continue
+            solver_before = log.data["solver"]
+            if asked(log, shape, FINE, seed, 0.0, flight, say):
+                reading = log.runs(shape, FINE)[-1]
+                say(f"shape {number(log, shape)}, {FINE:g} mm cells, disturbance {seed}: CdA {reading['cda']:.2f} +- {reading['error']:.2f} cm2, {reading.get('seconds', 0)} s", flush=True)
+            elif log.data["solver"] != solver_before:
                 return False
-            say(f"shape {log.shapes.index(shape) + 1}, {FINE:g} mm cells, disturbance {seed}: CdA {reading['cda']:.2f} +- {reading['error']:.2f} cm2, {reading.get('seconds', 0)} s", flush=True)
     return True
 
 
@@ -345,7 +433,7 @@ def gain(log, shape, cell_mm=None):
     (old, old_error), (new, new_error) = log.drag(log.shapes[0], cell_mm), log.drag(shape, cell_mm)
     ratio, grid = new / old, log.grid_error if cell_mm == log.data["cell_mm"] else 0.0
     error = 0.0 if shape is log.shapes[0] else ratio * float(np.linalg.norm([old_error / old, new_error / new, grid]))
-    before, middle, after, more = 1e3 * seconds([CAR.mass_g] * 2 + [shape["mass_g"]] * 2, START_CDA * np.array([1.0, ratio, ratio, ratio + error]))
+    before, middle, after, more = 1e3 * seconds([CAR.mass_g] * 2 + [log.mass(shape)] * 2, START_CDA * np.array([1.0, ratio, ratio, ratio + error]))
     return Gain(ratio, error, float(middle - before), float(after - middle), float(more - after))
 
 
@@ -365,18 +453,18 @@ def describe(log):
         return "Nothing has been flown yet."
     cell, count = log.data["cell_mm"], {how: sum(shape["how"] == how for shape in flown) for how in ("spread", "search", "by hand")}
     lines = [f"Your car, {len(log.bend.limits)} sliders. Flown in {cell:g} mm cells: the car itself, {count['spread']} shapes spread evenly, {count['search']} chosen by the model and {count['by hand']} by hand.",
-             f"Drag as a ratio to your car's {START_CDA:.2f} cm2 (computed); mass {CAR.mass_g:.1f} g and densities assumed; never under {MINIMUM_MASS_G:.1f} g. Negative is faster.",
+             f"Drag as a ratio to your car's {START_CDA:.2f} cm2 (computed); your car weighs {CAR.mass_g:.1f} g, and no shape counts as lighter than {MINIMUM_MASS_G:.1f} g. The densities behind every other mass are assumed. Negative is faster.",
              "Front lift is that of the front axle against your car, cm2 on the same grid. A MARKED shape has more of it and does not count as a gain, because the front wheels leave the track sooner.",
              f"A repeated flight scatters by {100 * log.repeat_error:.1f} % (assumed {100 * REPEAT_ERROR:g} %, and {len(log.runs(log.shapes[0]))} flights of your car); "
              f"1 mm cells misjudge a shape by {100 * log.grid_error:.1f} % (assumed {100 * GRID_ERROR:g} %, and {len(log.both)} shapes flown in both cells).", ""]
     proven = log.both if log.runs(log.shapes[0], FINE) else []
-    head = f"{'shape':>6s}  {'found by':9s}{'CdA cm2':>9s}{'ratio':>8s}{'mass g':>8s}{'air ms':>8s}{'weight':>8s}{'all ms':>8s}{'':9s}{'front lift':>11s}"
+    head = f"{'shape':>6s}  {'found by':9s}{'CdA cm2':>9s}{'ratio':>8s}{'mass g':>8s}{'by air':>8s}{'by mass':>8s}{'all, ms':>8s}{'':9s}{'front lift':>11s}"
     for title, size, which in ((f"Fastest in {cell:g} mm cells, in the model's order", cell, log.ranking()[:6]), (f"Flown again in {FINE:g} mm cells", FINE, proven)):
         if which:
             lines += [title, head]
             for shape in which:
                 found = gain(log, shape, size)
-                lines.append(f"{log.shapes.index(shape) + 1:6d}  {shape['how']:9s}{log.drag(shape, size)[0]:9.2f}{found.ratio:8.3f}{shape['mass_g']:8.2f}{found.air:+8.1f}{found.weight:+8.1f}{found.total:+8.1f}"
+                lines.append(f"{log.shapes.index(shape) + 1:6d}  {shape['how']:9s}{log.drag(shape, size)[0]:9.2f}{found.ratio:8.3f}{log.mass(shape):8.2f}{found.air:+8.1f}{found.weight:+8.1f}{found.total:+8.1f}"
                              + f"{f' +- {found.error:.1f}' if shape is not log.shapes[0] else '':9s}{log.front_lift(shape, size):+11.2f}" + " MARKED" * (log.front_lift(shape, size) > 0))
             lines.append("")
     best = min((shape for shape in proven if shape is not log.shapes[0] and log.front_lift(shape, FINE) <= 0), key=lambda shape: gain(log, shape, FINE).total, default=None)
@@ -384,8 +472,9 @@ def describe(log):
         lines.append(f"No shape without extra front lift has been flown in {FINE:g} mm cells, so nothing here is a proven gain.")
         return "\n".join(lines)
     found, worth = gain(log, best, FINE), changes(log, best)
-    lines.append(f"Shape {log.shapes.index(best) + 1} in {FINE:g} mm cells: {found.total:+.1f} +- {found.error:.1f} ms. " + (
-        "A gain that is more than twice its error." if found.sure and found.total < 0 else "Not a gain: it is within twice the error, or slower."))
+    lines.append(f"Shape {log.shapes.index(best) + 1} in {FINE:g} mm cells: {found.total:+.1f} +- {found.error:.1f} ms, of which {found.air:+.1f} by the air and {found.weight:+.1f} by mass. " + (
+        "A gain that is more than twice its error." if found.sure and found.total < 0 else "Not a gain: it is within twice the error, or slower.")
+        + (" By the air alone it is not." if found.sure and found.total < 0 and not (found.air < 0 and abs(found.air) > 2 * found.error) else ""))
     lines.append(f"  {'slider':14s}{'mm':>7s}   what the model makes of it in {cell:g} mm cells, air and mass together, ms")
     lines += [f"  {name:14s}{value:7.2f}{worth[name]:+8.1f}   {log.bend.sliders[name].words}" for name, value in best["values"].items()]
     return "\n".join(lines)
@@ -406,31 +495,47 @@ def main(argv=None):
         return 0
     if not given.file.exists() and not (given.shapes or given.by_hand):
         parser.error(f"{given.file} does not exist; --shapes N starts a search")
-    from ..geometry.bend import Bend
-    from ..geometry.own import own_car
-    log = Log(given.file, Bend(own_car(), density=DENSITY))
-    own_car.cache_clear()                                   # a second copy of the car would stay in memory during every flight
-
-    def through_queue(*order):
-        return fly(*order, through=shlex.split(given.through), folder=given.file.parent)
     try:
-        wanted, proven = max(given.shapes, len(log.flown), bool(given.by_hand)), not given.prove
-        while True:
-            explore(log, min(wanted, 1), through_queue)
-            repeat(log, given.repeats, through_queue)
-            for text in given.by_hand:
-                attempt(log, {name.strip(): float(value) for name, _, value in (one.partition("=") for one in text.split(","))}, through_queue)
-            explore(log, wanted, through_queue)
-            if proven or prove(log, chosen(log, given.prove), flight=through_queue):
-                break
-    except Stopped as reason:
-        print(f"Stopped: {reason}. The file holds {len(log.flown)} shapes; the same command goes on.", flush=True)
+        flying = given.shapes or given.repeats or given.by_hand or given.prove
+        with alone(given.file) if flying else contextlib.nullcontext():
+            log = Log(given.file, ready(given.file))
+            if flying:
+                _go(log, given, lambda *order: fly(*order, through=shlex.split(given.through), folder=given.file.parent))
+            print(describe(log))
     except ValueError as problem:
         parser.error(str(problem))
-    print(describe(log))
     return 0
 
 
+def ready(file):
+    """The Bend of your own car, kept beside the search file so that it is there in a second."""
+    from ..geometry import own
+    from ..geometry.bend import Bend
+    found = own.own_file().stat()
+    bend = Bend.ready(Path(file).with_name("bend.pkl"), own.own_car, (found.st_size, found.st_mtime_ns), DENSITY)
+    own.own_car.cache_clear()                               # a second copy of the car would stay in memory during every flight
+    return bend
+
+
+def _go(log, given, flight):
+    """Everything that was asked for, in the order that is worth most if the night ends early."""
+    try:
+        wanted, proven = max(given.shapes, len(log.flown), bool(given.by_hand)), not given.prove
+        while True:
+            explore(log, min(wanted, 1), flight)
+            repeat(log, given.repeats, flight)
+            for text in given.by_hand:
+                attempt(log, {name.strip(): float(value) for name, _, value in (one.partition("=") for one in text.split(","))}, flight)
+            explore(log, wanted, flight)
+            if proven or prove(log, chosen(log, given.prove), flight=flight):
+                break
+    except Stopped as reason:
+        print(f"Stopped: {reason}. The file holds {len(log.flown)} shapes; the same command goes on.", flush=True)
+
+
 if __name__ == "__main__":
+    if sys.platform == "darwin" and "MallocLargeCache" not in os.environ:       # or macOS lets a process keep a gigabyte that it has freed
+        os.environ["MallocLargeCache"] = "0"
+        os.execv(sys.executable, sys.orig_argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))             # so that a flight is not left behind
     sys.exit(main())

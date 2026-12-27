@@ -126,12 +126,17 @@ def test_sliders_move_what_they_say(car, bent):
         body = next(b for b in bent.shape({**bent.first, name: bent.limits[name][side]}).bodies if b.name == part)
         return 1e3 * body.mesh.bounds[1][axis]
     # The body is widest, 28.5 mm, at x = 98: the ramp back begins at 130 - 14.2 - 20 = 95.8 and is 16 long.
-    assert edge("side_width", "body", 1, 1) == pytest.approx(28.5 + 4 * (1 - 1.25 * (2.2 / 16) ** 2 / 0.4), abs=0.02)
-    # The end plate ends at x = -21, y = 33.2 and z = 19, before the ramp of 26 mm along the car has ended at -19.2.
-    along = 1 - 1.25 * (1.8 / 26) ** 2 / 0.4
-    assert edge("front_ends", "front end plate right", 1, 1) == pytest.approx(33.2 + 3 * along, abs=0.02)
+    assert edge("side_width", "body", 1, 1) == pytest.approx(28.5 + 3 * (1 - 1.25 * (2.2 / 16) ** 2 / 0.4), abs=0.02)
+    # The end plate ends at x = -21, y = 33.2 and z = 19, before the ramp of 20 mm along the car has ended at -19.2.
     along, up = 1 - 1.25 * (1.8 / 20) ** 2 / 0.4, 1.25 * (0.2 / 4.7) ** 2 / 0.4
     assert edge("front_ramp", "front end plate right", 1, 2) == pytest.approx(19 + 2.5 * along * up, abs=0.02)
+    # Behind x = 14.2 + 16 the underside, 3.5 to 4 mm above the track, rises by the whole 8 mm but for the first of 16 mm of ramp.
+    raised = bent.shape({**bent.first, "side_floor": 8.0}).bodies[bent.moved[0]].mesh.vertices * 1e3
+    under = raised[(raised[:, 0] > 60) & (raised[:, 0] < 100), 2].min()
+    assert under == pytest.approx(3.5 + 8 * (1 - 1.25 * (1.0 / 15.96) ** 2 / 0.4), abs=0.02)
+    # The top of the body before the chamber, 47 to 48 mm high, sinks by 9 mm where the ramp along the car lets it.
+    flat = [body[(np.abs(body[:, 0] - 74) < 2)][:, 2].max() for body in (bent.car.bodies[bent.moved[0]].mesh.vertices * 1e3, bent.shape({**bent.first, "back_height": -9.0}).bodies[bent.moved[0]].mesh.vertices * 1e3)]
+    assert flat[1] < flat[0] - 4
     assert edge("nose", "nose", 1, 2) == pytest.approx(22, abs=0.02) and edge("tail_length", "body", 1, 0) == pytest.approx(157, abs=0.02)
 
 
@@ -169,13 +174,48 @@ def test_a_broken_rule_is_refused_and_an_old_fault_may_not_grow(car):
     assert bend.worse(before, before) == [] and [line[:4] for line in bend.worse(before, after)] == ["T8.2"] and bend.worse(after, before) == []
 
 
-def test_the_car_leaves_the_memory_and_comes_back(bent, tmp_path):
+def test_the_car_leaves_the_memory_and_comes_back(car, tmp_path):
+    bent = Bend(car, density=DENSITY, tolerance=0.5)
     values = places(bent, 1, seed=8)[0]
-    before, squeeze = bent.shape(values).mesh.vertices, bent.squeeze(values)
-    with pytest.raises(KeyboardInterrupt), bent.aside(tmp_path / "car.pkl"):
-        assert not hasattr(bent, "car") and (tmp_path / "car.pkl").stat().st_size > 1e6
+    before, squeeze = bent.shape(values).mesh, bent.squeeze(values)
+    with bent.aside():
+        assert hasattr(bent, "car")                                     # it is kept nowhere, so it has to stay
+    bent.keep(tmp_path / "car.pkl")
+    with pytest.raises(KeyboardInterrupt), bent.aside():
+        assert not hasattr(bent, "car") and "_slopes" not in bent.__dict__
         raise KeyboardInterrupt
-    assert np.array_equal(bent.shape(values).mesh.vertices, before) and bent.squeeze(values) == squeeze and list(tmp_path.iterdir()) == []
+    after = bent.shape(values).mesh
+    assert np.array_equal(after.vertices, before.vertices) and np.array_equal(after.faces, before.faces) and after.faces.dtype == before.faces.dtype
+    assert bent.squeeze(values) == squeeze and [path.name for path in tmp_path.iterdir()] == ["car.pkl"]
+
+
+def test_a_kept_car_is_used_until_the_file_changes(car, tmp_path):
+    """The densities are not part of it: a new weight needs no new analysis."""
+    asked = []
+
+    def source():
+        asked.append(1)
+        return car
+    sliders = {"side_width": SLIDERS["side_width"]}
+    first = Bend.ready(tmp_path / "car.pkl", source, "one", {"*": 1.0}, sliders)
+    again = Bend.ready(tmp_path / "car.pkl", source, "one", {"*": 2.0}, sliders)
+    assert len(asked) == 1 and again.grams({"side_width": 3.0}) == pytest.approx(2 * first.grams({"side_width": 3.0})) and first.grams({"side_width": 3.0}) > 0.1
+    assert again.room({"side_width": 2.0}) == first.room({"side_width": 2.0})
+    Bend.ready(tmp_path / "car.pkl", source, "two", {"*": 1.0}, sliders)
+    assert len(asked) == 2
+
+
+def test_a_slider_is_known_by_what_it_does(bent):
+    marks = [bent.marks_of(name) for name in SLIDERS]
+    assert len(set(marks)) == len(marks)
+    wider = replace(bent.sliders["nose"], low=-5.0)
+    other = replace(wider, share=lambda m, x, y, z: 0.99 * SLIDERS["nose"].share(m, x, y, z))
+    before = bent.sliders
+    try:
+        bent.sliders = {"nose": wider, "other": other, "across": replace(wider, axis=0)}
+        assert bent.marks_of("nose") == marks[list(SLIDERS).index("nose")] and len({bent.marks_of(name) for name in bent.sliders}) == 3
+    finally:
+        bent.sliders = before
 
 
 def test_places_and_values_go_back_and_forth(bent):
