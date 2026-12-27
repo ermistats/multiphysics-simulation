@@ -147,3 +147,91 @@ def test_side_force_of_a_published_body():
     straight, turned = (square_back(4e-3, angle)[1].force / area for angle in (0.0, -5.0))
     assert abs(straight[1]) < 0.015 and turned[1] == pytest.approx(0.43, abs=0.03)
     assert 0.01 < turned[0] - straight[0] < 0.05
+
+
+# --- the car in the fine wind tunnel ----------------------------------------------------------------
+
+def plate(x0, x1, thick=4e-3, high=0.04):
+    """An upright plate along the wind, with a wheel at its front end that is only there to be turned."""
+    from sim4stem.geometry.mesh import merged
+    from sim4stem.cfd import surface
+    import known_solids
+    box, _ = known_solids.loft([(x, thick / 2, 0.02, 0.02 + high) for x in (x0, x1)])
+    drum, _, _ = known_solids.ring([(2e-3, 0.028), (0.010, 0.028), (0.010, 0.032), (2e-3, 0.032)], 48, (0.0, 0.010))
+    mesh = merged([box, drum])
+    parts = surface.Part("plate"), surface.Part("wheel", (0.0, -2000.0, 0.0), (0.0, 0.030, 0.010)), surface.Part("contact")
+    return surface.Body(mesh, parts, [surface.Contact(0.0, 0.010, 0.028, 0.032, 2)], gap=0.5e-3)
+
+
+def test_the_nose_goes_to_the_left_and_the_wheels_with_it():
+    """Seen in the tunnel, where the air goes to +x and up is +z, the car's left is -y."""
+    straight, turn, about = plate(-0.05, 0.15), math.radians(5.0), 1e-3 * yaw.ABOUT_MM
+    body = yaw.turned(straight, 5.0)
+    old, new = straight.mesh.vertices, body.mesh.vertices
+    nose = old[:, 0] < -0.049
+    assert (new[nose, 1] < -0.007).all()
+    assert np.linalg.norm(new[:, :2] - (about, 0), axis=1) == pytest.approx(np.linalg.norm(old[:, :2] - (about, 0), axis=1))
+    assert body.mesh.signed_volume == pytest.approx(straight.mesh.signed_volume)
+    wheel, along = body.parts[1], np.array([math.cos(turn), math.sin(turn), 0.0])
+    ring = new[np.unique(body.mesh.faces[body.mesh.labels == 1])]
+    assert wheel.centre == pytest.approx(0.5 * (ring.min(axis=0) + ring.max(axis=0)), abs=1e-6)
+    # Where it stands on the road, the rim goes with the road (20 m/s along x) in its own plane and slides across it.
+    assert np.cross(wheel.rotation, (0.0, 0.0, -0.010)) == pytest.approx(20.0 * math.cos(turn) * along)
+
+
+def test_the_patch_stays_under_the_turned_wheel():
+    straight = plate(-0.05, 0.15)
+    places = np.meshgrid(np.linspace(-0.02, 0.02, 161), np.linspace(-0.01, 0.05, 241), np.array([1e-4]), indexing="ij", sparse=True)
+    size = straight.fills[0].mask(*places, 0.5e-3).sum()
+    for degrees, rate in ((6.0, 0.0), (0.0, 1.5), (-4.0, 1.0)):
+        body = yaw.turned(straight, degrees, rate)
+        filled = body.fills[0].mask(*places, 0.5e-3)
+        middle = [(axis * filled).sum() / filled.sum() for axis in places[:2]]
+        assert middle == pytest.approx(body.parts[1].centre[:2], abs=2e-4)
+        assert filled.sum() == pytest.approx(size, rel=0.05)
+
+
+def test_the_bent_car_in_the_fine_tunnel_has_the_angles_of_a_turning_one():
+    straight, rate, about = plate(-0.05, 0.15), 1.5, 1e-3 * yaw.ABOUT_MM
+    body = yaw.turned(straight, 0.0, rate)
+    own = straight.mesh.faces[straight.mesh.labels == 0].ravel()
+    x = straight.mesh.vertices[own, 0]
+    assert body.mesh.vertices[own, 1] - straight.mesh.vertices[own, 1] == pytest.approx(0.5 * rate * (x - about) ** 2)
+    # Turning to the left, the front axle moves to the left, so the air comes from the left of it: it points right of the air.
+    axle = np.array(body.parts[1].rotation) / np.linalg.norm(body.parts[1].rotation)
+    assert math.atan2(axle[0], -axle[1]) == pytest.approx(-rate * about)
+
+
+def test_averages_are_along_the_path_to_the_noses_side_and_about_up():
+    from types import SimpleNamespace
+    samples = np.zeros((800, 2, 9))
+    samples[:, 0, 0], samples[:, 1, 1], samples[:, 0, 8] = 3.0, -2.0, 5.0       # drag; a push to -y, the left; a turn from x to y
+    flown = SimpleNamespace(samples=samples, sample_lengths=0.01, coarse=1e-2, lattice_speed=0.1)
+    unit = 1e-4 / 0.005
+    assert yaw.averages(flown, 8) == pytest.approx((3e4 * unit, 0, 2e4 * unit, 0, 5e6 * unit * 1e-2, 0))
+
+
+@gpu
+@pytest.mark.parametrize("place, sign", (((0.00, 0.05), 1), ((0.10, 0.15), -1)))
+def test_a_fin_ahead_turns_the_nose_further_and_a_fin_behind_turns_it_back(place, sign):
+    """The whole chain from the angle to the signs of body.py.
+
+    A fin feels a push to the side its nose is on, wherever it stands. Theory for one 50 mm long and 40 mm high (Helmbold's
+    slope 1.21 and Polhamus's vortex lift): 20 cm2 (1.21 sin a cos a + pi sin^2 a) = 4.6 cm2 across it at a = 8 degrees.
+    """
+    from sim4stem.cfd import surface
+    from sim4stem.cfd.sparse import SparseTunnel
+    fin, a = plate(*place), math.radians(8.0)
+    fin = yaw.turned(surface.Body(fin.mesh.part(fin.mesh.labels == 0)), 8.0)
+    flown = SparseTunnel(fin, 1e-3, 3, road=False, about=(1e-3 * yaw.ABOUT_MM, 0.0, 0.0), margins=(1.5, 2.5, 1.5, 1.5))
+    flown.run(2.0)
+    flown.run(2.0, tally=True)
+    drag, _, side, _, volume, _ = yaw.averages(flown, 2.0)
+    across = side * math.cos(a) + drag * math.sin(a)
+    assert across == pytest.approx(20 * (1.21 * math.sin(a) * math.cos(a) + math.pi * math.sin(a) ** 2), rel=0.2)
+    middle = yaw.ABOUT_MM - 500 * sum(place)                                    # mm that the fin's middle stands ahead
+    arm = 10 * volume / across
+    assert arm * sign > 0 and middle < arm < middle + 25                        # a thin wing is pushed ahead of its middle
+    where, push = yaw.along(flown, 8.0)
+    assert 1e4 * push.sum() == pytest.approx(across, rel=0.02)
+    assert 1e3 * (where * push).sum() / push.sum() == pytest.approx(arm, abs=3)

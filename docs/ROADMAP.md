@@ -2,6 +2,18 @@
 
 27 December 2026. One plan from the specialist reports in `docs/ideas/`, the independent review and the coupled model. All times are for our car (`models/car.py`) with the paper's model unless stated: 1.032 s, with an assumed weight of 48.0 g. Sizes: S, M, L.
 
+## Where we stopped, and how to go on
+
+Paused on 27 December 2026. Everything that is finished is on `main`, and the tests pass. Nothing runs in the background. Run these from the repository, one at a time, with nothing else heavy open: the Mac has one graphics chip and 24 GB of memory.
+
+| Next | Command | Takes |
+|---|---|---|
+| **1. Weigh the car** without its cartridge, and one front and one rear wheel. Put them into `src/sim4stem/models/car.py` | `.venv/bin/python -m sim4stem race` | a minute. 1 g is 9 ms, more than anything below |
+| 2. The car with 0.25 mm cells on its whole surface: is 16.5 cm² the end? | `.venv/bin/python -m sim4stem.cfd.sparse_checks car 0.25 --wake 0.5 --start 1 --settle 3 --averaged 8 --tag third` | about 2 h 40 min, 9 GB (estimated) |
+| 3. The shape search goes on where it stopped | `.venv/bin/python -m sim4stem.analysis.search --shapes 40 --repeats 3 --prove 2` | see [shape-search.md](ideas/shape-search.md); it can be stopped at any moment |
+| 4. The car-like body with the repaired joins (published drag coefficient 0.412) | `.venv/bin/python -m sim4stem.cfd.sparse_checks ahmed 1` | not measured |
+| 5. The pictures again from a new flight | `.venv/bin/python -m sim4stem.figures.blender --data out/NAME --tag third` | about a minute a picture |
+
 ## The question that decides everything: how much drag does the car have?
 
 | Where | Drag area, cm² | Our car would need | How far to trust it |
@@ -35,8 +47,8 @@ Tests 1 to 3 fit in one session. Before any of them: put the car, one front and 
 | 2 | ~~Fine cells only near the car~~ **Done** (`cfd/nested.py`): grids inside grids, each with half the cell and half the step | Spheres agree with published drag within 3 %, and a published 9.5 % gain of a hollow base comes out at 9.0 ± 1.5 %. The car-like body went from 67 to 19 % too high and still falls with every refinement, so an absolute drag is good to about 20 %. Next: finer grids on the nose and wheels alone | |
 | 3 | ~~From track data to forces~~ **Done** (`mechanics/track.py`, `sim4stem track`, [how to test](TRACK-TESTS.md)) | On made-up sessions it finds the drag area to about 0.5 cm² and friction to about 0.001 N, and its stated errors match its real ones | |
 | 4 | ~~Drag by part and along the car~~ **Done** | The rear wheels make 32 % of the drag, the front wheels 23 %, the front wing 11 %, the body and cartridge 10 %; 92 % of it is pressure. It arises in two steps, at the front wheels and from the rear wheels back | |
-| 5 | **Drag with the jet on, on the real car** (`cfd/jet.py`) | The law and the published measurements stand: the jet adds drag for as long as it burns, worth 7 to 20 ms by the published measurements, the low end likelier. The runs were made on a generated car that is no longer used and must be repeated | M |
-| 6 | **Yaw in the air, on the real car** (`cfd/yaw.py`) | Side force and turning moment while the car weaves. Worth a few milliseconds at most; left out of the race until it is computed on the real shape | M |
+| 5 | ~~Drag with the jet on~~ **Estimated for our car** (`cfd/jet.py`, [air-forces.md](ideas/air-forces.md)) | About 6 ms, from published measurements on a cylinder carried over to the back of our car. No jet has been flown on the car, and the cartridge blows ten times harder than the jets that were measured, so it is not in any race time | |
+| 6 | ~~Yaw in the air, on the real car~~ **Done** (`cfd/yaw.py`, [air-forces.md](ideas/air-forces.md)) | Flown at 0, 3 and 6 degrees and while turning, in 1 mm cells. The air pushes the car sideways and turns the nose further off, and resists the turning. It costs 2 ms while the car weaves; `simulate(crosswise=True)` adds it | |
 | 7 | ~~Two versions of a car compared~~ **Done** (`geometry/versions.py`, `sim4stem versions`) | On a block with known volumes every region is within 1.2 % and the parts miss the full rerun by 0.003 ms of 9.5. Drag is an input or an assumption, never a result | |
 | 8 | ~~Lightest body inside the rules~~ **Done** (`geometry/lightest.py`, `sim4stem lightest`) | Needs the real car's weights before it can say anything about it. Strength is not checked | |
 | 9 | **Shape search on the real car** | The search itself is built (`analysis/surrogate.py`: it learns from each flight and picks the next). It must bend the real car's surface instead of a generator's dimensions, and fly in the fine solver | M |

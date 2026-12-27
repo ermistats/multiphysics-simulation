@@ -84,10 +84,23 @@ def test_the_race_pays_the_jets_drag_once():
     assert twice == pytest.approx(2 * some, rel=0.02)
 
 
-def test_pull_is_the_slope_against_the_root_of_c():
-    rows = [(c, 0.25 * math.sqrt(c), 0.2) for c in (60.0, 200.0, 600.0)]
-    assert jet.pull(rows)[0] == pytest.approx(0.25)
-    assert jet.pull(rows)[1] == pytest.approx(0.2 / math.sqrt(860))
+def test_the_tail_of_a_solid_with_known_faces():
+    """Its back is a square of 26 mm, and over the last 19 mm the body narrows from 28 x 34 mm to that."""
+    import known_solids
+    from sim4stem.geometry import car
+    solid = known_solids.Shape()
+    found = jet.tail(car.analyse(known_solids.build(solid).mesh, unit="m"))
+    assert found.flat_cm2 == pytest.approx(2.6 ** 2, rel=2e-3)              # the hole has 96 facets
+    assert found.taper_cm2 == pytest.approx(2.8 * 3.4 - 2.6 ** 2, rel=1e-6)
+    assert found.standoff_mm == pytest.approx(65 - solid.chamber_depth)
+
+
+def test_the_jet_costs_the_car_time():
+    """The one number for the real car: the choked measurement on its flat back, some milliseconds and never a gain."""
+    from sim4stem.models import car
+    assert jet.K_CM == pytest.approx(0.06 * 5.11 ** 0.5)
+    quick = {"step": 5e-3, "rtol": 1e-7, "atol": 1e-9, "samples": 1200}
+    assert 1e3 * jet.cost(car.CAR, paper.cartridge(), jet.K_CM, **quick) == pytest.approx(5.8, abs=0.3)
 
 
 @gpu

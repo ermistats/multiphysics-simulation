@@ -10,19 +10,22 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 ![The car taken apart, with the drag of each part](docs/images/car-parts.jpg)
 
+![Where along the car the drag arises](docs/images/car-along.jpg)
+
 | | |
 |---|---|
 | ![Air through the front wing](docs/images/car-front-wing.jpg) | ![Where the air pushes and pulls](docs/images/car-pressure.jpg) |
 | ![Vortices](docs/images/car-vortices.jpg) | ![The wake](docs/images/car-wake.jpg) |
 | ![Cuts through the wake](docs/images/car-cuts.jpg) | ![Which way the air runs along the surface](docs/images/car-friction.jpg) |
+| ![The air under the floor](docs/images/car-under-floor.jpg) | |
 
-The vortices go on behind the car. They stop in the picture where the cells become too large to hold them. In the last picture, trust the direction of the air more than the size of the friction.
+The vortices go on behind the car. They stop in the picture where the cells become too large to hold them. In the picture with the oil lines, trust the direction of the air more than the size of the friction.
 
 **The cartridge.** CO2 that boils, cools and freezes while it leaves through a 1 mm hole, with heat from the steel shell.
 
 ![Thrust, pressure, temperature and gas left](docs/images/cartridge.png)
 
-**The race, and why it takes as long as it does.** 20 m in 1.032 s with the paper's model. The shape is from the CAD file and the drag, 16.54 cm², from the wind tunnel above; the weight, 48.0 g, and the friction are assumed until they are measured (`models/car.py`).
+**The race, and why it takes as long as it does.** 20 m in 1.032 s with the paper's model. The shape is from the CAD file and the drag, 16.54 cm², from the wind tunnel above; the weight, 48.0 g, and the friction are assumed until they are measured (`models/car.py`). Not included: the cartridge's jet adds to the drag, about 6 ms by published tests on another shape ([air-forces.md](docs/ideas/air-forces.md)).
 
 | | |
 |---|---|
@@ -72,7 +75,8 @@ Draw the pictures again with `sim4stem pictures`. What comes next, and why, is i
 | `mechanics/` | The planar car and the weave on their own, which check it; bearings, track joints, bench tests |
 | `geometry/` | A Blender, STL or OBJ file in, at its true size: volumes, balance, wheel inertia, frontal area, cartridge chamber and checks against the 2026 regulations; two versions compared; the lightest body the rules leave possible |
 | `analysis/` | Why a time is what it is, why one car beats another, exact sensitivities, and the best changes for a given effort |
-| `cfd/` | A 3D lattice Boltzmann wind tunnel on the GPU (Metal), with moving and spinning walls, fine grids nested round the car, a car that points off its path and a jet behind it |
+| `cfd/sparse.py`, `cfd/surface.py` | The fine wind tunnel: a 3D lattice Boltzmann method on the GPU (Metal) with cells only where they are needed, up to six sizes at once, and walls cut at their true place from the CAD file. Every run checks its drag against the momentum that the air loses |
+| `cfd/` | The first wind tunnel, on plain and nested grids, which checks the new one; the side force on a car that points off its path; what the cartridge's jet adds to the drag |
 | `web/` (outside the package) | The wind tunnel as a page: the same scheme in WebGPU, on one uniform grid. `web/export.py` packs your car and writes the reference run |
 | `figures/` | The charts above, and in `figures/blender/` the scenes for the pictures of the air |
 | `models/car.py` | Our car: what its CAD file gives, and what is still assumed |

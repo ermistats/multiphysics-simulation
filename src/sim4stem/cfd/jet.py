@@ -22,9 +22,10 @@ while it is slow against the car the drag it adds is the product of both speeds,
 
     D_jet = k sqrt(q T)      or      CdA(on) - CdA(off) = k sqrt(C),    C = T / q,  q = rho v^2 / 2
 
-with one length k. The runs on a generated car follow this from C = 60 to 630 cm2, and so do published measurements on a
-cylinder with a jet in its flat base of area S: k = c sqrt(S). C falls from infinity at the start through 500 cm2
-half way through the thrust to zero.
+with one length k. Published measurements on a cylinder with a jet in its flat base of area S follow it with
+k = c sqrt(S). A tail that narrows to the nozzle hardly feels the jet, so S is the flat base alone.
+
+No jet has been flown on the real car. Its number is the published c on the base in its CAD file.
 """
 
 from dataclasses import dataclass
@@ -39,28 +40,36 @@ from ..dynamics import trajectory
 # leaves with more than the air's pressure starts to mix further back and pulls three times less than the same push
 # at a lower speed. The cartridge's jet is choked, at 50 bar where his had up to 4.6.
 PUBLISHED = {"choked": 0.06, "subsonic": 0.165}
-BASE_CM2 = 26 * 26e-2                                   # the flat back of that car round the cartridge
-RANGE_CM = tuple(c * BASE_CM2 ** 0.5 for c in PUBLISHED.values())
+BASE_CM2 = 5.11                                         # tail() of the real car: its flat back, the cartridge's hole included
+K_CM = PUBLISHED["choked"] * BASE_CM2 ** 0.5            # the best single number, because the cartridge's hole is choked
 
-# {(cells near the car in mm, width of the jet in mm): ((C, CdA added by the jet, its error), ...)}, all in cm2.
-# C = 208 is averaged over 36 car lengths. Repeats of the short runs, 5 to 14 lengths, differ by up to 0.6, so those
-# with 5 carry 0.5 and not the smaller error of their own time average.
-ADDED = {(2, 12): ((63, 2.00, 0.25), (208, 3.45, 0.10), (632, 6.59, 0.50)),
-         (2, 16): ((237, 7.39, 0.50),),
-         (1, 12): ((191, 4.05, 0.50),),
-         (1, 8): ((211, 5.03, 0.50),)}
+
+@dataclass(frozen=True)
+class Tail:
+    """The back of a car round its cartridge."""
+
+    flat_cm2: float             # the rear face, cartridge included
+    taper_cm2: float            # what the body narrows by on the way there, seen from behind
+    standoff_mm: float          # from the rear face to the end of the cartridge, where the jet begins
+
+
+def tail(geometry, reach=0.022):
+    """The Tail of a CarGeometry: faces of the body that look back, within `reach` metres of the cartridge's axis."""
+    chamber, flat, taper = geometry.chamber, 0.0, 0.0
+    for body in (b for b in geometry.bodies if b.role == "body"):
+        middle, area = body.mesh.triangles.mean(axis=1), body.mesh.area_vectors
+        away = np.hypot(*(middle - chamber.opening)[:, 1:].T)
+        size = np.linalg.norm(area, axis=1)
+        looks_back = (area[:, 0] > 0) & (away > chamber.diameter / 2) & (away < reach) & (middle[:, 0] > chamber.closed[0])
+        rear = looks_back & (area[:, 0] > 0.95 * size) & (middle[:, 0] > chamber.opening[0] - 5e-4)
+        flat, taper = flat + area[rear, 0].sum(), taper + area[looks_back & ~rear, 0].sum()
+    hole = math.pi * chamber.diameter ** 2 / 4
+    return Tail(1e4 * float(flat + hole), 1e4 * float(taper), 1e3 * float(chamber.cartridge_end[0] - chamber.opening[0]))
 
 
 def matched_width(flow, thrust, density=1.22):
     """Width (m) of a jet of air with this mass flow (kg/s) and momentum flux (N)."""
     return 2 * flow / math.sqrt(math.pi * density * thrust)
-
-
-def pull(points):
-    """(k in cm, its standard error) from rows of ADDED."""
-    c, added, error = np.array(points, float).T
-    weight = c / error ** 2
-    return float((np.sqrt(c) * added / error ** 2).sum() / weight.sum()), float(weight.sum() ** -0.5)
 
 
 @dataclass

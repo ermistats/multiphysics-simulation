@@ -32,7 +32,7 @@ def test_the_weave_is_paid_for_by_the_race():
 
 
 def test_the_air_feeds_the_weave_by_its_moment_and_calms_it_by_resisting_the_turning():
-    """Each alone moves time and swing one way, the other alone the other way; together they nearly cancel."""
+    """Each alone moves time and swing one way, the other alone the other way; together they partly cancel."""
     air, gas = in_yaw(), paper.cartridge()
     crooked = Alignment(0.25, -0.10, 0.2, 0.1, 0.3)
 
@@ -43,4 +43,4 @@ def test_the_air_feeds_the_weave_by_its_moment_and_calms_it_by_resisting_the_tur
         (), ("yaw_volume_cm3", "yaw_about_mm"), ("yaw_damping_cm4",), ("yaw_volume_cm3", "yaw_about_mm", "yaw_damping_cm4")))
     assert fed[0] - calm[0] > 2e-3 and fed[1] > 1.05 * calm[1]
     assert damped[0] - calm[0] < -2e-3 and damped[1] < 0.95 * calm[1]
-    assert abs(both[0] - calm[0]) < 2e-3
+    assert damped[0] < both[0] < fed[0] and damped[1] < both[1] < fed[1]

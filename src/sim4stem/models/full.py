@@ -7,7 +7,7 @@
     layer 4     ball bearings and wheel windage from a published rig (mechanics/resistance.py)
     layer 5     the same body free to sway, yaw and roll against the tether line
     layer 6     on request: side force, yaw moment and extra drag of the air while the car points off its path
-                (cfd/yaw.py). No runs on the real car exist yet, so it is left out unless asked for
+                (cfd/yaw.py). Flown with our car, but in 1 mm cells, so it is left out unless asked for
 
 Layers 3 to 5 are one system of 17 equations, solved together. Nothing is fitted to a race time. The
 cartridge's hole, cone, opening and boiling come from one published stand curve; grip, guide friction,
