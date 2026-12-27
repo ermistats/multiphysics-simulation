@@ -6,6 +6,7 @@ minute, so its result is kept beside the file and made again when the file or th
 """
 
 from functools import cache
+from hashlib import sha256
 import os
 from pathlib import Path
 import pickle
@@ -39,8 +40,8 @@ def own_car():
     """The CarGeometry of your car. It has no densities: a 3D file does not say what things weigh."""
     file = own_file()
     kept = file.with_name(f"{file.stem}-analysed.pkl")
-    sources = [file, *(Path(__file__).with_name(f"{name}.py") for name in ANALYSIS)]
-    stamp = [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in sources]
+    code = sha256(b"".join(Path(__file__).with_name(f"{name}.py").read_bytes() for name in ANALYSIS)).hexdigest()
+    stamp = (file.name, file.stat().st_size, file.stat().st_mtime_ns, code)        # what the code says, not when it was saved: a second copy of the repository gets the same
     if kept.exists():
         with kept.open("rb") as held:           # written by this function into the user's own private folder
             if pickle.load(held) == stamp:
