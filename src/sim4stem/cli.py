@@ -7,6 +7,7 @@
     sim4stem mesh       a 3D model in, the engine's inputs and rule checks out
     sim4stem versions   two 3D models of one car: what moved, and what each move is worth
     sim4stem lightest   the lightest body the rules allow, and which grams to take out first
+    sim4stem search     bend your own car, fly each shape in the fine wind tunnel and learn which is faster (GPU)
     sim4stem cartridge  the same race with every cartridge model, simplest to fullest
     sim4stem effects    what slip, lift-off, weave, bearings and joints cost
     sim4stem full       every layer of physics in one race, added one by one
@@ -30,6 +31,7 @@ CAR = {     # option: (field of Car and of analysis.ensemble, help)
 ELSEWHERE = {"mesh": ("geometry.report", "a 3D model in, the engine's inputs and rule checks out"),
              "versions": ("geometry.versions", "two 3D models of one car: what moved, and what each move is worth"),
              "lightest": ("geometry.lightest", "the lightest body the rules allow, and which grams to take out first"),
+             "search": ("analysis.search", "bend your own car, fly each shape and learn which is faster"),
              "cartridge": ("cartridge.closures", "the same race with every cartridge model"),
              "effects": ("mechanics.study", "what slip, lift-off, weave, bearings and joints cost"),
              "full": ("models.full", "every layer of physics in one race, added one by one"),

@@ -110,6 +110,7 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 | `sim4stem mesh car.blend --density body=0.19 --weighed wheel=1.75` | What does the 3D model say? |
 | `sim4stem versions old.stl new.stl --density body=0.19 --density '*=1' --drag 0.404 --incline 2.25` | What did a redesign move, and what is each move worth? |
 | `sim4stem lightest car.stl --density body=0.19 --density '*=1' --drag 0.404 --incline 2.25` | How light may the body get, and which grams should go first? The body must be a closed solid; the one in our car's file still has open edges |
+| `sim4stem search --shapes 40 --repeats 3 --prove 2` | Which small changes of the car's own surface make it faster? Bends the CAD file, flies each shape, learns and goes on where it stopped ([shape-search.md](docs/ideas/shape-search.md)) |
 | `sim4stem cartridge` | How much does the cartridge model matter? |
 | `sim4stem effects` | What do slip, lift-off, weave, bearings and joints cost? |
 | `sim4stem full` | What does each layer of physics do to the time? |
