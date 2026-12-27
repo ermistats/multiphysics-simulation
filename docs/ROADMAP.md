@@ -6,7 +6,7 @@
 
 | Where | Drag area, cm² | Our car would need | How far to trust it |
 |---|---:|---:|---|
-| Our fine wind tunnel, early run | 16.7 | 1.032 s | 0.5 mm cells on the whole surface, walls from the CAD file, quiet air, 23.4 cm² of frontal area. The same solver reads a car-like body with a known drag 26 % too high at this cell size. Part of that may be the quiet air, which is being tested. If all of it carried over, the car would have 13.2 cm² and need 1.013 s |
+| Our fine wind tunnel, early run | 16.7 | 1.032 s | 0.5 mm cells on the whole surface, walls from the CAD file, quiet air, 23.4 cm² of frontal area. How far to trust it is open. The check on a car-like body with a known drag read 26 % too high, but sound was trapped in that tunnel and shook the drag, so it is being repeated. The car's own run was calm: its drag swings by 2 % |
 | Our old wind tunnel | 22.3 | 1.064 s | 1 mm cells, walls from a mask. Replaced |
 | The paper's CFD inputs, other cars | 26.6 to 47 | 1.090 to 1.228 s | Not checked against a test. 40 cm² on our car's frontal area would be a drag coefficient of 1.7, and a cube has 1.05 |
 | The website, every high-school car | 10.6 | 1.000 s | Assumed, from published World Finals cars at 6.3 to 10.7 |
