@@ -2,21 +2,21 @@
 
 Coupled simulation of small vehicles driven by a high-pressure two-phase gas discharge: real-fluid thermodynamics, choked flow and vehicle dynamics, solved together and checked against exact solutions and published data. Around that core sit a boiling cartridge with wall heat transfer, a planar vehicle with slip, lift-off and tether dynamics, 3D model analysis, exact sensitivities and explanations of every result. CO2-powered model race cars are the first application and the source of its race data.
 
-![The air round the car: streamlines coloured by speed](docs/images/car-streamlines.png)
+![The air round the car: streamlines coloured by speed](docs/images/car-streamlines.jpg)
 
 ## What it computes
 
-**The air round a real car.** The car comes straight from its CAD file: 17 parts, wheels rolling on a moving road, 20 m/s. The air is solved on the GPU with a lattice Boltzmann method and drawn in Blender. These are drafts with 1 mm cells near the car; a solver with cells of 0.2 mm or finer on the whole surface is being built (`docs/ROADMAP.md`).
+**The air round a real car.** The car comes straight from its CAD file: 17 parts, wheels rolling on a moving road, 20 m/s. The air is solved on the GPU with a lattice Boltzmann method, 0.5 mm cells on the whole surface, and drawn in Blender. These are early results: how accurate the drag is on a car-like body is still being tested (`docs/ROADMAP.md`).
+
+![The car taken apart, with the drag of each part](docs/images/car-parts.jpg)
 
 | | |
 |---|---|
-| ![Where the air pushes and pulls](docs/images/car-pressure.png) | ![Vortices](docs/images/car-vortices.png) |
+| ![Air through the front wing](docs/images/car-front-wing.jpg) | ![Where the air pushes and pulls](docs/images/car-pressure.jpg) |
+| ![Vortices](docs/images/car-vortices.jpg) | ![The wake](docs/images/car-wake.jpg) |
+| ![Cuts through the wake](docs/images/car-cuts.jpg) | ![Which way the air runs along the surface](docs/images/car-friction.jpg) |
 
-![Cuts through the wake](docs/images/car-cuts.png)
-
-![Which way the air runs along the surface](docs/images/car-friction.png)
-
-The last picture shows the direction of the air on the surface. The brightness of this draft reads too high, so take no friction values from it.
+The vortices go on behind the car. They stop in the picture where the cells become too large to hold them. In the last picture, trust the direction of the air more than the size of the friction.
 
 **The cartridge.** CO2 that boils, cools and freezes while it leaves through a 1 mm hole, with heat from the steel shell.
 
@@ -74,7 +74,7 @@ Draw the pictures again with `sim4stem pictures`. What comes next, and why, is i
 | `analysis/` | Why a time is what it is, why one car beats another, exact sensitivities, and the best changes for a given effort |
 | `cfd/` | A 3D lattice Boltzmann wind tunnel on the GPU (Metal), with moving and spinning walls, fine grids nested round the car, a car that points off its path and a jet behind it |
 | `web/` (outside the package) | The wind tunnel as a page: the same scheme in WebGPU, on one uniform grid. `web/export.py` packs your car and writes the reference run |
-| `figures/` | The charts above. The Blender scenes for the pictures of the air follow with the fine wind tunnel |
+| `figures/` | The charts above, and in `figures/blender/` the scenes for the pictures of the air |
 | `models/car.py` | Our car: what its CAD file gives, and what is still assumed |
 | `models/full.py` | Every layer in one coupled race |
 | `models/paper.py` | The manuscript's model. Nothing is fitted to race times |
