@@ -41,7 +41,7 @@ Two layers of inner cells are filled from the outer grid and one ring of outer c
 
 | Check | Result |
 |---|---|
-| Decaying vortex, channel, spinning cylinder on one grid | second order, or within 1.6 % |
+| Decaying vortex, channel, spinning cylinder on one grid | second order, or within 2.4 % |
 | Decaying vortex across 3 grids, 32 and 64 cells | second order in every grid |
 | Channel with a seam along or across the flow, 8 / 16 / 32 cells | 0.37 / 0.09 / 0.05 % and 0.53 / 0.11 / 0.01 % |
 | Sound pulse through a finer slab | 0.13 % comes back |

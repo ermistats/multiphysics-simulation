@@ -16,7 +16,7 @@
 - **Walls stand where the CAD is,** not at the nearest cell. The 13 bundles of lattice lines are drawn through the triangles, and each link knows how much of it lies in the air.
 - **An edge thinner than a cell stays closed.** A link that is cut although both its ends are in air is a wall on both sides.
 - **A gap thinner than a cell** is open where a cell's centre lies in it, and closed elsewhere. Air that nothing connects to the outside counts as solid.
-- **Wheels** keep the shape they have and their skin slides along itself. Rim and cap are round, so that is exact for them. The spokes behind the cap stand still in shape, which is an approximation. Between wheel and road the wedge is filled with cells at rest where it is lower than 0.25 mm or two cells, whichever is more.
+- **Wheels** keep the shape they have and their skin slides along itself. The rim is round, so that is exact for it. The spokes keep their place, which is an approximation. **The outer discs stand still:** in the CAD file they touch the axles (within 0.01 mm) and are 0.5 mm away from the wheels. A body of a wheel that touches a fixed part and not the rolling one does not turn. Every flight before 27 December, 22:30, spun them, `second` included. Their friction is under 0.15 cm²; what their edge does to the pressure (8.9 cm² on wheels and discs) is not known yet. Between wheel and road the wedge is filled with cells at rest where it is lower than 0.25 mm or two cells, whichever is more.
 - **No turbulence model.** The limiter of the collision takes out what the cells cannot hold. y+ is written out everywhere.
 - **Statistics are added up on the GPU:** mean and products of velocity and pressure in every cell; pressure, its fluctuation and friction in every cell at a wall; force on every link that a wall cuts.
 - **Friction** is the slope of the mean speed at the first cell plus what the gusts carry towards the wall (-u'v'). **Pressure** is what else the links feel. The sum is the links' own, exact force.
@@ -29,10 +29,12 @@ Speed (computed, Apple M4 Pro, one full box of 7 million cells, GPU to itself): 
 
 | Check | Result |
 |---|---|
-| Decaying vortex, one grid, 16 / 32 / 64 cells | error 1.60 / 0.40 / 0.09 %, the old solver's numbers to 13 digits |
-| The same with a finer box inside, 32 and 64 cells | outer grid 0.56 and 0.14 %, fine grid 0.51 and 0.09 %: second order. With the repayment switched off, the old seams' numbers (0.40 and 0.09, 0.31 and 0.07) |
-| Finer grid shaped like an L or a ring, 64 cells | up to 0.17 % (L) and 0.14 % (ring) |
-| The same at 192 cells | the error rises to 0.12 %, in the old solver too: rounding, at a very low speed |
+| Decaying vortex, one grid, 16 / 32 / 64 cells | error 2.38 / 0.59 / 0.15 %, nearly all from the start, whose stresses are missing |
+| Its viscosity, read from the second half of the decay | -0.13 / -0.034 / -0.009 % |
+| Small shear wave in thin air (viscosity 0.02), 8 / 16 / 32 cells long | viscosity off by -0.17 / -0.003 / +0.003 %: fourth order, as exact analysis of the collision gives. Until 27 December one coefficient was twice the right one, and it read +10.6 / +3.9 / +1.1 % |
+| Decaying vortex with a finer box inside, 32 and 64 cells | outer grid 0.75 and 0.19 %, fine grid 0.70 and 0.15 %: second order. With the repayment switched off, the old seams' numbers (0.59 and 0.14, 0.50 and 0.13) |
+| Finer grid shaped like an L or a ring, 64 cells | up to 0.21 % (L) and 0.19 % (ring) |
+| Decaying vortex, one grid, 128 and 192 cells | 0.037 and 0.016 %, second order all the way. It once rose to 0.12 % at 192 cells: rounding pushed the air along, mended on 27 December |
 | Channel 16 cells wide, wall at 6 places in a cell | velocity error 0.02 to 0.4 %; 1 to 2 % where the wall lies within 0.1 cell of a centre |
 | Walls of a turned box against its planes | right to 0.0001 cell in the median, 0.001 for 99 % of the links |
 | Friction map in channels 12 to 15 cells wide, shifted and tilted | 2 to 5 % low on average, up to 10 % low in single cells. The sum over the links is right to 0.6 % |
@@ -51,7 +53,7 @@ The old nested solver and the first version of this one interpolate the air's st
 | 1.5 mm cells, three grids | 0.653 ± 0.005 / -25 % | 0.602 ± 0.004 / -2.3 to -3.3 % | |
 
 - In a closed box of turbulence with a finer block in it, away from any wall, the mass now stays to 1 part in 10 million (before: gained 4 to 7 parts in 10 000).
-- The price: the exact vortex stays second order, but its errors grow by up to 1.7 times round a box (0.14 and 0.09 % at 64 cells instead of 0.09 and 0.07 %) and about twice round an L (0.17 %).
+- The price: the exact vortex stays second order, but its errors at 64 cells grow by a third round a box (0.19 and 0.15 % instead of 0.14 and 0.13 %) and to 0.21 % in the fine grid of an L.
 - **Seams at the road and through walls** were counted only since the evening of 27 December (next section). Before, a seam on the road missed up to 5.4 % of the road's friction, and one through a body was not counted at all.
 - Every run in 32-bit prints this balance and warns above 2 %. It also prints the wind ahead of the body at first and last, and the strongest tone in the drag. In 16-bit no balance is given: rounding still moves the air's momentum by up to 7 × 10⁻⁸ of itself in every step.
 - **Finest cells on some walls only.** The seam then cuts across walls. On a sphere such grids read within 1.3 % of the uniform ones. A seam must keep away from turning parts and narrow gaps: one that ran through a front wheel blew up in two steps, and one across the cartridge's neck made jets of 4 times the wind. At a wall the filling may reach one cell beyond the air it knows. Where even that is impossible (0.5 % of the places on the car) the nearest cell's state is taken as it is.
@@ -214,6 +216,7 @@ All computed, at 20 m/s, moving road, rolling wheels, quiet air, 32-bit.
 - **The air's momentum gave 15.58 cm² in that flight, 6 % less than the links.** It was flown before the three causes were mended. With them mended the car closes within 2 % at 1 mm (above). So most of the gap, about 0.9 of the 0.97 cm² (estimated), lies in the account of the air. The rest is open: this grid has seams that cut across walls, which were neither counted nor filled rightly then.
 - The pressure map adds up to 12.8 cm², the links feel 14.3. The missing 1.6 cm² sit on edges that the map does not resolve. The parts' numbers come from the links. `along_<tag>.npz` holds the drag built up along the car from the links.
 - Friction is 8 % of the drag. Half of it arises where the layer is under 1.8 cells thick, so it is not resolved.
+- **Thin layers that have left the wall break up too slowly, and that is a likely reason why the drag still falls with the cells.** A laminar layer has about 1/3.8 of its printed thickness to its half-thickness when it leaves the wall. At 1, 0.5 and 0.25 cells to it, its waves grow at about 0.9, 0.65 and 0.3 of the right rate (computed by two readers, waves in two dimensions; where the layer lies within a cell moves this by up to 8 % at one cell and a third at a quarter). By the formula for a flat plate, after 10 mm of wall that is 0.3 at 0.5 mm cells, 0.65 at 0.25 mm and 0.9 at 0.125 mm. A layer that breaks up late comes back to the wall late. That the front wing sheds such layers is assumed, and what it does to the drag is not known until a patch with finer cells is flown. The long cylinder does not fit simply: it reads higher, not lower, with finer cells. y+ says nothing about this.
 - The guides' 0.85 cm² on 0.80 cm² of shadow is a coefficient of about 1, plausible for thin rings; for their streamlined stands (5 to 6 cells of 0.5 mm thick, 10 to 12 of 0.25 mm) less was expected.
 
 **Lift is not validated, and in doubt for the reason above.** Before that fault was known, the judgement was: trust its sign, and its size to about a third (a judgement: the car gave 10.5 and 9.9 cm² in two flights while the rear wing alone went from 0.0 to -1.5, and on the Ahmed car thicker grids moved lift by 14 %).

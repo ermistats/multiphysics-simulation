@@ -12,6 +12,7 @@ constant bool SPONGE [[function_constant(10)]];
 constant bool CALM [[function_constant(12)]];        // swallow the sound near the outer faces
 constant bool YIELD [[function_constant(13)]];       // the inlet gives way to sound
 constant float MEMORY = 1.0f / 2000;                // steps over which the air there is averaged: slow for sound, quick for a run
+constant bool WALLED [[function_constant(14)]];      // some cells that a seam fills here touch a wall
 constant bool SINGLE [[function_constant(11)]];     // a seam patch fills one cell, not eight
 
 constant int EDGE = 8;
@@ -134,16 +135,21 @@ kernel void sparse_step(device real* a [[buffer(0)]], const device uchar* flags 
 
 // --- Walls ---------------------------------------------------------------------------------------
 
-// A link: 16 bits for the share of it that lies in the air, 16 for the part, 16 + 16 for the normal. Pressure is some
+// A link: 16 bits for the share of it that lies in the air, 6 for the part, one for a wall between two cells of air, 16 + 16 for the normal. Pressure is some
 // 200 times friction, so a normal that is off by half a degree would turn it into as much friction again.
 inline float share(uint2 link) { return (float(link.x & 0xffff) + 0.5f) / 65536; }
-inline uint part_of(uint2 link) { return link.x >> 16; }
+inline uint part_of(uint2 link) { return link.x >> 16 & 63; }
+inline bool is_thin(uint2 link) { return link.x >> 31; }           // air on both sides of the wall
 
 inline float3 normal_of(uint2 link) {
     float2 e = float2(link.y & 0xffff, link.y >> 16) / 32767.0f - 1;
     float3 n(e, 1 - abs(e.x) - abs(e.y));
     if (n.z < 0) n.xy = (1 - abs(n.yx)) * select(float2(-1), float2(1), n.xy >= 0);
     return normalize(n);
+}
+
+inline bool moves(constant Wall& w) {
+    return w.velocity[0] != 0 || w.velocity[1] != 0 || w.velocity[2] != 0 || w.rotation[0] != 0 || w.rotation[1] != 0 || w.rotation[2] != 0;
 }
 
 // A part that spins is frozen in shape, so its skin slides along itself and blows nothing through it.
@@ -161,8 +167,8 @@ inline float3 skin_velocity(constant Wall* walls, uint part, float3 where, float
 inline float4 collide_at_wall(device real* a, const device uchar* flags, constant Params& p, constant Wall* walls,
                               const device uint* beside, const device int4* corner, const device uint2* links,
                               Near near, device float* gone, thread float* f, thread float3& push, thread float3& press, thread float& tread) {
-    float before[27];
-    for (uint q = 0; q < 27; q++) before[q] = f[q];
+    float before[27], back[27], made = 0, whole = 0;
+    for (uint rest = near.cut; rest; rest &= rest - 1) { uint q = ctz(rest); before[q] = f[q]; }
     uint n = near.cell;
     Star star = star_of(beside, n);
     collide(f, p, thickened(p, corner, n));
@@ -174,34 +180,34 @@ inline float4 collide_at_wall(device real* a, const device uchar* flags, constan
     // What a wall sends back is a blend of two steps and not quite what it got, so a gust makes or loses a little mass
     // there. A cell on the road takes the difference off its echoes. On a slanted wall that would be wrong: there some
     // mass does pass through each single cell and cancels along the wall, and tilted channels lost 5 % of their flow.
-    float back[27], made = 0, whole = 0;
-    uint k = near.first;
-    for (uint q = 0; q < 27; q++) {
-        if (!(near.cut >> q & 1)) continue;
-        uint2 link = links[k++];
-        float s = share(link);
-        float3 u = skin_velocity(walls, part_of(link), centre + s * float3(direction(q)), normal_of(link));
-        float moving = equilibrium(q, air.w, air.xyz) - equilibrium(26 - q, air.w, 2 * u - air.xyz);
+    uint thin = 0, k = near.first;
+    for (uint rest = near.cut; rest; rest &= rest - 1, k++) {
+        uint q = ctz(rest);
+        uint2 link = links[k];
+        float s = share(link), moving = 0;                  // a wall that stands still adds nothing: the equilibria are alike
+        if (moves(walls[part_of(link)])) {
+            float3 u = skin_velocity(walls, part_of(link), centre + s * float3(direction(q)), normal_of(link));
+            moving = equilibrium(q, air.w, air.xyz) - equilibrium(26 - q, air.w, 2 * u - air.xyz);
+        }
         back[q] = ((1 - s) * before[q] + s * (f[q] + f[26 - q]) - moving) / (1 + s);
         made += back[q] - (f[q] - moving);
         whole += weight(q);
+        if (is_thin(link)) { thin |= 1 << q; gone[k] = f[q]; }                         // its place is taken, but a seam may want to know what left
     }
+    for (uint q = 0; q < 27; q++) if (!(thin >> q & 1)) star.send(a, q, f[q]);
     k = near.first;
-    for (uint q = 0; q < 27; q++) {
-        int3 c = direction(q);
-        bool wall = near.cut >> q & 1, thin = wall && flags[next_to(beside, n, c)] < SOLID;
-        if (!thin) star.send(a, q, f[q]);
-        if (!wall) continue;
-        if (thin) gone[k] = f[q];                           // its place is taken, but a seam may want to know what left
-        uint2 link = links[k++];
+    for (uint rest = near.cut; rest; rest &= rest - 1, k++) {
+        uint q = ctz(rest);
         float echo = floor ? back[q] - weight(q) / whole * made : back[q];
-        a[star.keeper(q) + (thin ? q : 26 - outgoing_slot(q)) * CELLS] = real(echo * STORED);
-        if (WEIGH && (floor || part_of(link) != ROAD)) {
-            float3 normal = normal_of(link), given = (f[q] + echo) * float3(c);
+        a[star.keeper(q) + (thin >> q & 1 ? q : 26 - outgoing_slot(q)) * CELLS] = real(echo * STORED);
+        if (!WEIGH) continue;
+        uint2 link = links[k];
+        if (floor || part_of(link) != ROAD) {
+            float3 normal = normal_of(link), given = (f[q] + echo) * float3(direction(q));
             push += given;
             press += dot(given, normal) * normal;
         }
-        else if (WEIGH) tread += (f[q] + echo) * c.x;
+        else tread += (f[q] + echo) * direction(q).x;
     }
     return air;
 }
@@ -232,12 +238,13 @@ kernel void sparse_near(device real* a [[buffer(0)]], const device uchar* flags 
     if (flags[n] != NEAR_WALL) return;
     float f[27], arrived[27];
     Star star = star_of(beside, n);
-    for (uint q = 0; q < 27; q++) {
-        uint back = 26 - q;                                 // the link that q comes along
-        bool thin = near.cut >> back & 1 && flags[next_to(beside, n, direction(back))] < SOLID;
-        f[q] = thin ? float(a[star.keeper(back) + back * CELLS]) * (1.0f / STORED) : star.arrives(a, q);
-        if (TALLY) arrived[q] = f[q];
+    for (uint q = 0; q < 27; q++) f[q] = star.arrives(a, q);
+    uint k = near.first;
+    for (uint rest = near.cut; rest; rest &= rest - 1, k++) {
+        uint q = ctz(rest);
+        if (is_thin(links[k])) f[26 - q] = float(a[star.keeper(q) + q * CELLS]) * (1.0f / STORED);      // its own echo, not its neighbour's
     }
+    if (TALLY) for (uint q = 0; q < 27; q++) arrived[q] = f[q];
     float3 push, press;
     float tread;
     float4 air = collide_at_wall(a, flags, p, walls, beside, corner, links, near, gone, f, push, press, tread);
@@ -371,7 +378,8 @@ kernel void sparse_look(const device real* a [[buffer(0)]], constant Params& p [
 // --- Seams between a grid and one with half its cell and time step -------------------------------
 
 kernel void sparse_read(const device real* a [[buffer(0)]], const device uchar* flags [[buffer(1)]], constant Params& p [[buffer(2)]],
-                        const device uint* beside [[buffer(3)]], const device Near* walls [[buffer(7)]], const device float* gone [[buffer(25)]],
+                        const device uint* beside [[buffer(3)]], const device Near* walls [[buffer(7)]], const device uint2* links [[buffer(8)]],
+                        const device float* gone [[buffer(25)]],
                         const device uint2* list [[buffer(18)]], device Note* notes [[buffer(19)]], uint i [[thread_position_in_grid]]) {
     float f[27];
     uint n = list[i].x;
@@ -381,7 +389,7 @@ kernel void sparse_read(const device real* a [[buffer(0)]], const device uchar* 
         Near near = walls[list[i].y];
         for (uint q = 0, k = near.first; q < 27; q++) {
             if (!(near.cut >> q & 1)) continue;
-            if (flags[next_to(beside, n, direction(q))] < SOLID) f[q] = gone[k];
+            if (is_thin(links[k])) f[q] = gone[k];
             k++;
         }
     }
@@ -465,7 +473,7 @@ kernel void sparse_write(device real* a [[buffer(0)]], const device uchar* flags
         f[10] = stress * (along_x.z + along_z.x);
         f[4] = stress * (along_y.z + along_z.y);
         from_cumulants(f, u);
-        if (patch.near[t] != NONE) {
+        if (WALLED && patch.near[t] != NONE) {
             float3 push, press;
             float tread;
             collide_at_wall(a, flags, p, walls, beside, corner, links, list[patch.near[t]], gone, f, push, press, tread);
@@ -511,23 +519,29 @@ struct Fill {
 inline float4 through(const device real* a, const device uint* beside, uint n, uint way, uint real_ways) {
     int3 e(0), s(0), t(0);
     e[way % 3] = way < 3 ? 1 : -1; s[(way + 1) % 3] = 1; t[(way + 2) % 3] = 1;
+    // The 9 cells round n on its side of the face and the 9 on the other: a link's two populations are both kept by the end further along.
+    uint cells[2][9];
     int3 at = within(n);
+    for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) {
+        cells[0][3 * i + j + 4] = beyond(beside, n / CELLS, at + i * s + j * t);
+        cells[1][3 * i + j + 4] = beyond(beside, n / CELLS, at + e + i * s + j * t);
+    }
     float4 total(0);
     uint k = 0;
     for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) {
         int3 c = e + i * s + j * t;
-        uint q = uint(13 + 9 * c.x + 3 * c.y + c.z);
+        uint q = uint(13 + 9 * c.x + 3 * c.y + c.z), up = outgoing_slot(q) * CELLS, down = outgoing_slot(26 - q) * CELLS;
         float2 sum(0);
         for (int before = 0; before < (i ? 2 : 1); before++) for (int after = 0; after < (j ? 2 : 1); after++, k++) {
             if (!(real_ways >> k & 1)) continue;
             float part = i && j ? (before == after ? 1.0f / 3 : 1.0f / 6) : i || j ? 0.5f : 1.0f;
-            int3 from = at - before * i * s - after * j * t;
-            uint keeper = beyond(beside, n / CELLS, q > 13 ? from + c : from);          // of both populations of the link
-            sum += part * float2(take(a, outgoing_slot(q), keeper), take(a, outgoing_slot(26 - q), keeper));
+            uint keeper = q > 13 ? cells[1][3 * (i - before * i) + (j - after * j) + 4] : cells[0][3 * (-before * i) - after * j + 4];
+            uint slot = keeper / CELLS * (27 * CELLS) + keeper % CELLS;
+            sum += part * float2(a[slot + up], a[slot + down]);
         }
         total += float4((sum.x + sum.y) * float3(c), sum.x - sum.y);
     }
-    return total;
+    return total * (1.0f / STORED);
 }
 
 constant uint EVERY = (1 << 25) - 1;

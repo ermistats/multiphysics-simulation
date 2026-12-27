@@ -35,12 +35,20 @@ BOX = ("periodic",) * 6
 
 
 def taylor_green(n, reynolds=50.0, speed_at_16=0.08):
-    """Relative velocity error of a decaying vortex after one e-folding; speed falls as 1/n."""
+    """Relative velocity error of a decaying vortex after one e-folding; speed falls as 1/n.
+
+    Nearly all of it comes from the start, whose stresses are missing, and not from the decay: see `thickness`.
+    """
     return nested_vortex(n, 1, reynolds, speed_at_16)[0]
 
 
-def nested_vortex(n, grids=2, reynolds=50.0, speed_at_16=0.08):
-    """The same in a box whose middle half holds a finer grid, and so on inwards: one error per grid."""
+def thickness(n, reynolds=50.0, speed_at_16=0.08):
+    """Relative error of the viscosity, from the vortex's decay between half an e-folding and a whole one."""
+    return nested_vortex(n, 1, reynolds, speed_at_16, viscosity_too=True)[1][0]
+
+
+def nested_vortex(n, grids=2, reynolds=50.0, speed_at_16=0.08, viscosity_too=False):
+    """The same in a box whose middle half holds a finer grid, and so on inwards: one error per grid, or with `viscosity_too` two lists."""
     speed, k = speed_at_16 * 16 / n, 2 * np.pi / n
     viscosity = speed * n / reynolds
     lattice = Lattice(np.zeros((n, 4, n)), viscosity, ())
@@ -61,12 +69,17 @@ def nested_vortex(n, grids=2, reynolds=50.0, speed_at_16=0.08):
     for place in zip(lattice.grids, origins, cells):
         place[0].set_state(*field(*place))
     steps = int(round(1 / (2 * viscosity * k * k)))
-    lattice.run(steps * lattice.stride, sample=50 * lattice.stride)
-    decay, errors = np.exp(-2 * viscosity * k * k * steps), []
-    for place in zip(lattice.grids, origins, cells):
-        exact, own = field(*place)[0] * decay, place[0].stepped
-        errors.append(float(np.linalg.norm((place[0].observe()[0] - exact)[own]) / np.linalg.norm(exact[own])))
-    return errors
+    seen = []
+    for part in (steps // 2, steps - steps // 2):
+        lattice.run(part * lattice.stride, sample=50 * lattice.stride)
+        seen.append([place[0].observe()[0] for place in zip(lattice.grids, origins, cells)])
+    decay, errors, slips = np.exp(-2 * viscosity * k * k * (steps - 1)), [], []          # what is seen is the air before the last collision
+    for place, half, whole in zip(zip(lattice.grids, origins, cells), *seen):
+        shape, own = field(*place)[0], place[0].stepped
+        errors.append(float(np.linalg.norm((whole - shape * decay)[own]) / np.linalg.norm(shape[own] * decay)))
+        rate = np.log((half * shape)[own].sum() / (whole * shape)[own].sum()) / (steps - steps // 2)
+        slips.append(float(rate / (2 * viscosity * k * k) - 1))
+    return (errors, slips) if viscosity_too else errors
 
 
 def poiseuille(n, axis=2, reynolds=20.0, speed_at_16=0.05):

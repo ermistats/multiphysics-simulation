@@ -12,7 +12,8 @@
                 and the coarse cell beside it is given the difference (not beside a body's walls, not quite at the road)
     walls       stand where the triangles cut the links (surface.py), also between two cells of air
     turbulence  none is modelled: the limiter of the cumulant collision takes out what the cells cannot hold
-                (implicit large eddies), and y+ says where the layer at the wall is resolved
+                (implicit large eddies), and y+ says where the layer at the wall is resolved. It does not speak of a
+                layer that has left the wall: that needs a cell or more to its half-thickness (cfd-sparse.md)
     statistics  means and products of velocity and pressure in every cell, and pressure and friction at every
                 cell on a wall, are added up on the GPU as it steps
 
@@ -38,7 +39,7 @@ EDGE, CELLS = 8, 512
 NONE = 0xFFFFFFFF
 EIGHTH = 1 << 16        # the eighths of a wall cell whose force another grid counts are kept above its part
 FIELDS = 11             # density excess, velocity, and the products ee, uu, vv, ww, uv, uw, vw
-CONSTANTS = {"odd": 3, "axis": 4, "upper": 5, "outlet": 6, "tally": 8, "weigh": 9, "sponge": 10, "single": 11, "calm": 12, "yield": 13}
+CONSTANTS = {"odd": 3, "axis": 4, "upper": 5, "outlet": 6, "tally": 8, "weigh": 9, "sponge": 10, "single": 11, "calm": 12, "yield": 13, "walled": 14}
 CUBE = np.array([(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)])
 AROUND = np.array([(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1)])
 WAYS = [(a, b, i, j, 1.0 if not (a or b) else 0.5 if not (a and b) else 1 / 3 if i == j else 1 / 6)
@@ -46,6 +47,7 @@ WAYS = [(a, b, i, j, 1.0 if not (a or b) else 0.5 if not (a and b) else 1 / 3 if
 WALL_FACE = np.dtype([(n, np.uint32) for n in ("inside", "way", "real", "account")])
 FILL = np.dtype([("cell", np.uint32), ("seat", np.uint32), ("fill", np.float32, 4), ("fixed", np.float32, 4)])
 WALLED = np.dtype([("inside", np.int64), ("way", int), ("real", np.uint32), ("depth", int), ("paid", np.int64), ("body", bool), ("still", float, 4), ("moving", float, 4)])
+PATCH = np.dtype([("notes", np.uint32, 8), ("target", np.uint32, 8), ("near", np.uint32, 8), ("offset", np.float32, 3)])
 RECEIVER = np.dtype([("cell", np.uint32), ("first", np.uint32), ("count", np.uint32), ("cut", np.uint32), ("solve", np.float32, 10)])
 SPREAD = 6              # rounds of averaging between neighbours of what is owed at a wall: some two and a half coarse cells
 BATCH = 16_384          # blocks at a time where they are unfolded on the processor
@@ -347,7 +349,9 @@ class SparseLattice:
         flat = flags.ravel()
         flat[where[flat[where] == 0]] = 1
         level.near, level.near_count = _buffer(near), len(near)
-        level.links, level.gone = _buffer(_packed(share, part, normal)), _zeros(len(share))
+        beside = level.locate(level.cells(where[seat]) + DIRECTIONS[q]) if len(q) else np.zeros(0, int)                # -1 for no block, which is no solid
+        level.links = _buffer(_packed(share, part, normal, flags.ravel()[beside] < SOLID))
+        level.gone = _zeros(len(share))
         level.skins = _buffer(np.concatenate([towards, distance[:, None]], axis=1).astype(np.float32))
         level.wall_index, level.wall_part, level.wall_thin = where, owner, thin
         level.wall_foot = level.cells(where) + 0.5 - distance[:, None] * towards if len(where) else np.zeros((0, 3))
@@ -645,11 +649,13 @@ class SparseLattice:
         rows.append((shared[:, 0], cubes, shared[:, 1:4], wanted))
         index, offset, targets = (np.concatenate([r[k] for r in rows]) for k in (1, 2, 3))
         unique, notes = np.unique(index, return_inverse=True)
-        patches = np.zeros(len(index), [("notes", np.uint32, 8), ("target", np.uint32, 8), ("near", np.uint32, 8), ("offset", np.float32, 3)])
+        patches = np.zeros(len(index), PATCH)
         patches["notes"], patches["offset"] = notes.reshape(index.shape), -offset
         patches["target"], patches["near"] = np.where(targets >= 0, targets, NONE), self._seats(target, targets)
+        walled = (patches["near"] != NONE).any(axis=1)
+        patches = patches[np.argsort(walled, kind="stable")]            # those without a wall first: their kernel is much shorter
         return {"source": source, "target": target, "read": (_buffer(np.column_stack([unique, self._seats(source, unique)]).astype(np.uint32)), len(unique)),
-                "write": (_buffer(patches), len(patches)), "notes": _zeros(17 * len(unique)), "single": source.depth > target.depth}
+                "write": (_buffer(patches), len(patches)), "free": int((~walled).sum()), "notes": _zeros(17 * len(unique)), "single": source.depth > target.depth}
 
     def _one_side(self, grid, target, filled, cubes):
         """Whether no wall stands between the cells of `target` that are to be filled and any of the 8 cells of their cubes in the other grid."""
@@ -914,13 +920,16 @@ class SparseLattice:
                 self._dispatch(encoder, self._pipeline(name, odd=odd, **single), count)
         else:
             seam = level.give if kind == "give" else level.refill
-            for part, name, (buffer, count) in ((seam["source"], "sparse_read", seam["read"]), (seam["target"], "sparse_write", seam["write"])):
+            (listed, count), (patches, every), free = seam["read"], seam["write"], seam["free"]
+            for part, name, buffer, first, number, how in ((seam["source"], "sparse_read", listed, 0, count, {}),
+                                                           (seam["target"], "sparse_write", patches, 0, free, {}),
+                                                           (seam["target"], "sparse_write", patches, free, every - free, {"walled": True})):
                 self._bind(encoder, part)
-                encoder.setBuffer_offset_atIndex_(buffer, 0, 18)
+                encoder.setBuffer_offset_atIndex_(buffer, first * PATCH.itemsize, 18)
                 encoder.setBuffer_offset_atIndex_(seam["notes"], 0, 19)
-                single = {"single": True} if seam["single"] and name == "sparse_write" else {}
-                sponge = {"sponge": True} if part.depth == 0 and self.sponge[2] > 0 and name == "sparse_write" else {}
-                self._dispatch(encoder, self._pipeline(name, odd=part.time % 2 == 0, **single, **sponge), count)
+                if name == "sparse_write":
+                    how = {**how, **({"single": True} if seam["single"] else {}), **({"sponge": True} if part.depth == 0 and self.sponge[2] > 0 else {})}
+                self._dispatch(encoder, self._pipeline(name, odd=part.time % 2 == 0, **how), number)
 
     def stir(self, k, index, low, length, waves):
         """Give the air that crosses the cells `index` of level k the velocities of `waves`, a pattern that moves with it.
@@ -1072,15 +1081,16 @@ class SparseLattice:
             _view(self.outlet["excess"])[0] = state["excess"]
 
 
-def _packed(share, part, normal):
-    """Links as sparse.metal reads them: 16 bits each for the share, the part and the two numbers of the normal on an octahedron."""
+def _packed(share, part, normal, thin):
+    """Links as sparse.metal reads them: 16 bits for the share, 6 for the part, one for a wall between two cells of air, 16 for each of the
+    two numbers of the normal on an octahedron."""
     normal = np.asarray(normal, float).reshape(-1, 3)
     flat = normal / np.maximum(np.abs(normal).sum(axis=1, keepdims=True), 1e-30)
     signs = np.where(flat[:, :2] >= 0, 1.0, -1.0)
     e = np.where(flat[:, 2:] < 0, (1 - np.abs(flat[:, 1::-1])) * signs, flat[:, :2])
     e = np.round((np.clip(e, -1, 1) + 1) * 32767).astype(np.uint32)
     share = np.clip(np.asarray(share, float) * 65536, 0, 65535).astype(np.uint32)
-    return np.column_stack([share | np.asarray(part, np.uint32) << 16, e[:, 0] | e[:, 1] << 16])
+    return np.column_stack([share | np.asarray(part, np.uint32) << 16 | np.asarray(thin, np.uint32) << 31, e[:, 0] | e[:, 1] << 16])
 
 
 # --- A body in a tunnel -----------------------------------------------------------------------------

@@ -271,10 +271,11 @@ def balanced(tunnel, reading, unit, most=0.02):
         return "balance: no section behind the body is free of finer grids"
     found = [balance(tunnel, reading, front, x) for x in behind[:: max(1, len(behind) // 3)][:4]]
     off = np.array([air / links - 1 for air, links, *_ in found])
-    faces = sum(level.faces["count"] + level.faces["walled"] for level in tunnel.lattice.levels[1:])
+    seams = [level.faces for level in tunnel.lattice.levels[1:]]
+    faces, unpaid = sum(f["count"] + f["walled"] for f in seams), sum(f["unpaid"] for f in seams)
     line = (f"balance: drag from the air's momentum {np.mean([f[0] for f in found]) / unit:.4f}, from the links {reading.drag_area / unit:.4f} "
             f"({off.min():+.1%} to {off.max():+.1%} at {len(found)} sections; floor {found[0][2] / unit:.4f}, kept by the air {found[0][3] / unit:+.4f}, "
-            f"mass {found[0][4]:+.1e}; {faces} seam faces repaid)")
+            f"mass {found[0][4]:+.1e}; {faces} seam faces repaid" + (f", {unpaid} not, for want of air on their side" if unpaid else "") + ")")
     return line + (f"  WARNING: more than {most:.0%}" if np.abs(off).max() > most else "")
 
 
@@ -554,6 +555,7 @@ def report(tunnel, reading, wheelbase):
                  f"y+ median {np.median(skin.yplus):.1f}, 95 % under {np.quantile(skin.yplus, 0.95):.1f}; "
                  f"the slope of the mean speed holds {slope.sum() / rub.sum():.0%} of the friction, gusts the rest; "
                  f"{behind_edges(skin):.0%} of the friction drag in the first 2 % behind an edge")
+    lines.append("a layer that leaves the wall has about 1/3.8 of these cells to its half-thickness; at 1, 0.5 and 0.25 it breaks up at 0.9, 0.65 and 0.3 of the right rate")
     rows = np.vstack([np.column_stack([whole[:, 0], friction[:, 0], whole[:, 2]]), [whole[:, 0].sum(), friction[:, 0].sum(), whole[:, 2].sum()]])
     for name, (all_, drag, lift) in zip((*reading.names, "all"), rows * scale):
         lines.append(f"  {name[:24]:24s} {all_:7.3f}  pressure {all_ - drag:7.3f}  friction {drag:7.3f}  lift {lift:7.3f}")

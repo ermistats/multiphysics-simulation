@@ -50,10 +50,12 @@ def test_block_car_stands_on_its_wheels():
 
 @on_gpu
 def test_vortex_decay_is_second_order():
-    from sim4stem.cfd.validation import taylor_green
+    from sim4stem.cfd.validation import taylor_green, thickness
     coarse, fine = taylor_green(16), taylor_green(32)
-    assert fine < 0.005
+    assert fine < 0.0065                                    # 0.59 %, nearly all from the start. It read 0.40 % while it was read one step too early
     assert np.log2(coarse / fine) == pytest.approx(2.0, abs=0.15)
+    coarse, fine = abs(thickness(16)), abs(thickness(32))                                    # of the decay itself: 0.13 and 0.03 %
+    assert fine < 5e-4 and np.log2(coarse / fine) == pytest.approx(2.0, abs=0.15)
 
 
 @on_gpu

@@ -154,7 +154,7 @@ def vortex(n, shape, speed_at_16=0.08, reynolds=50.0, repay=1.0):
     errors = []
     for level in lattice.levels:
         index = np.flatnonzero(_view(level.flags, np.uint8) < GHOST)
-        exact = flow((level.cells(index) + 0.5) / 2 ** level.depth)[0] * np.exp(-2 * viscosity * k * k * steps)
+        exact = flow((level.cells(index) + 0.5) / 2 ** level.depth)[0] * np.exp(-2 * viscosity * k * k * (steps - 1))        # `look` sees the air before the last collision
         errors.append(np.linalg.norm(lattice.look(level, index)[0] - exact) / np.linalg.norm(exact))
     return errors
 
@@ -163,14 +163,35 @@ def vortex(n, shape, speed_at_16=0.08, reynolds=50.0, repay=1.0):
 def test_seams_round_a_box_are_second_order_and_those_of_the_nested_grids():
     from sim4stem.cfd.validation import nested_vortex
     coarse, fine = vortex(32, "box"), vortex(64, "box")
-    assert np.all(np.log2(np.divide(coarse, fine)) > 1.9) and max(fine) < 1.5e-3
+    assert np.all(np.log2(np.divide(coarse, fine)) > 1.9) and max(fine) < 2.1e-3             # 0.19 and 0.15 %
     assert vortex(64, "box", repay=None) == pytest.approx(nested_vortex(64), rel=0.02)          # nothing repaid: the old seams
 
 
 @on_gpu
 @pytest.mark.parametrize("shape", ["L", "ring"])
 def test_seams_with_inner_corners(shape):
-    assert max(vortex(64, shape)) < 2.0e-3
+    assert max(vortex(64, shape)) < 2.4e-3                  # 0.21 % at most
+
+
+@on_gpu
+@pytest.mark.parametrize("cells, most", [(8, 3e-3), (16, 3e-4)])
+def test_diffusion_is_fourth_order_in_thin_air(cells, most):
+    """A small shear wave along an axis, with the rates that the car's air uses (omega above 1.75): how fast it dies gives the viscosity.
+
+    It reads -0.17 and -0.003 % here, as exact analysis of the collision gives. With twice the right coefficient of three
+    fourth-order cumulants, as it once was, it read 10.6 and 3.9 % too high. A large wave would wake the limiter.
+    """
+    from sim4stem.cfd.sparse import SparseLattice
+    viscosity, wave = 0.02, 2 * np.pi / cells
+    lattice = SparseLattice((cells // 8, 1, 1), viscosity)
+    lattice.set_state(lambda x: (np.column_stack([0 * x[:, 0], 3e-4 * np.sin(wave * x[:, 0]), 0 * x[:, 0]]), 0.0))
+    level, half = lattice.levels[0], round(0.7 / (viscosity * wave ** 2))
+    index = np.arange(level.count * 512)
+    shape, seen = np.sin(wave * (level.cells(index)[:, 0] + 0.5)), []
+    for steps in (half, 2 * half):                          # after the start has died out
+        lattice.run(steps, steps)
+        seen.append((lattice.look(level, index)[0][:, 1].astype(float) * shape).sum())
+    assert abs(np.log(seen[0] / seen[1]) / (2 * half) / (viscosity * wave ** 2) - 1) < most
 
 
 @on_gpu
@@ -559,6 +580,25 @@ def test_a_wheel_of_the_car_moves_with_the_road_where_it_touches_it():
     geometry = Some(bodies=[wheel], chamber=None, wheels=[Some(centre=np.array([0.0, 0.0, 14.25e-3]), radius=14.25e-3, bodies=[wheel])])
     part = surface.car_body(geometry, 20.0).parts[0]
     assert np.cross(part.rotation, np.array([0.0, 0.0, 0.0]) - part.centre) == pytest.approx([20.0, 0.0, 0.0])
+
+
+def test_a_cover_that_touches_the_axle_stands_still():
+    """In the car's CAD file the outer discs sit on the axles, half a millimetre from the wheels. They once were spun with them."""
+    from types import SimpleNamespace as Some
+    from sim4stem.cfd.sparse_checks import cylinder
+
+    def disc(name, radius, low, high):                      # round the y axis
+        made = cylinder((0.0, 0.0), radius, low, high, sides=60)
+        return Some(name=name, mesh=Mesh(made.vertices[:, [0, 2, 1]] + [0, 0, 14.25e-3], made.faces))
+    axle, wheel, hub = disc("axle", 2e-3, -20e-3, 8e-3), disc("wheel", 14.25e-3, -5e-3, 5e-3), disc("hub", 5e-3, 5.02e-3, 6e-3)
+    for gap, turns in ((0.01e-3, False), (0.5e-3, True)):
+        cover = disc("cover", 13e-3, 8e-3 + gap, 9e-3)
+        cover.mesh = Mesh(np.concatenate([cover.mesh.vertices, [[0, 8e-3 + gap, 14.25e-3]]]), cover.mesh.faces)              # a corner on the axle's end
+        axle.mesh = Mesh(np.concatenate([axle.mesh.vertices, [[0, 8e-3, 14.25e-3]]]), axle.mesh.faces)
+        rolling_one = Some(centre=np.array([0.0, 0.0, 14.25e-3]), radius=14.25e-3, bodies=[cover, wheel, hub])
+        body = surface.car_body(Some(bodies=[axle, cover, wheel, hub], chamber=None, wheels=[rolling_one]), 20.0)
+        spin = {part.name: part.rotation[1] for part in body.parts}
+        assert spin["wheel"] == spin["hub"] == pytest.approx(-20 / 14.25e-3) and spin["axle"] == 0 and (spin["cover"] != 0) == turns
 
 
 def test_axle_loads_of_a_lift_between_the_axles():

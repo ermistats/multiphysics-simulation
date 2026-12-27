@@ -208,7 +208,7 @@ inline void collide(thread float* f, constant Params& p, float tau0) {
     float diffusion = 2.0f / 3 * (1 / o - 0.5f), scale = 1 / (2 - 7 * o + 5 * oo);
     bool thin = o > 1.75f;
     float A = thin ? diffusion * (4 + 2 * o - 3 * oo) * scale * rho : 0;
-    float B = thin ? diffusion * (4 + 28 * o - 14 * oo) * scale * o : 0;
+    float B = thin ? 0.5f * diffusion * (4 + 28 * o - 14 * oo) * scale * o : 0;                 // 1/3 stands before B, 2/3 before A
     f[22] = B * yz; f[16] = B * xz; f[14] = B * xy;
     f[24] = -A * (dx + dy); f[20] = -A * (dx + dz); f[8] = -A * (dy + dz);
     from_cumulants(f, u);

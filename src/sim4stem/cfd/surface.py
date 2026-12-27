@@ -100,19 +100,39 @@ class Body:
 
 
 def car_body(geometry, speed, gap=0.25e-3, least=2):
-    """The Body of a CarGeometry with its cartridge in place, its wheels rolling at `speed` and its chamber filled."""
+    """The Body of a CarGeometry with its cartridge in place, its wheels rolling at `speed` and its chamber filled.
+
+    A body of a wheel that touches the car and not the part that rolls, such as a cover on the end of an axle, stands still.
+    """
     names = list(dict.fromkeys(b.name for b in geometry.bodies))
     mesh, spins, fills = _joined(geometry.bodies, names), {}, []
     for wheel in geometry.wheels:
         tread = np.concatenate([b.mesh.vertices[np.hypot(*(b.mesh.vertices - wheel.centre)[:, [0, 2]].T) > wheel.radius - 5e-5] for b in wheel.bodies])
         fills.append(Contact(float(wheel.centre[0]), wheel.radius, tread[:, 1].min(), tread[:, 1].max(), len(names)))
-        for body in wheel.bodies:               # the side towards the road moves downstream with it
+        for body in _turning(wheel, [b for b in geometry.bodies if all(b.name != w.name for v in geometry.wheels for w in v.bodies)]):
+            # the side towards the road moves downstream with it
             spins[body.name] = Part(body.name, (0.0, -speed / wheel.radius, 0.0), tuple(wheel.centre))
     parts = [spins.get(name, Part(name)) for name in names] + [Part("contact")]
     if geometry.chamber:
         c = geometry.chamber
         fills.append(Plug(float(c.closed[0]), float(c.opening[0]), float(c.closed[1]), float(c.closed[2]), c.diameter / 2, 0))
     return Body(mesh, parts, fills, gap, least)
+
+
+def _turning(wheel, fixed, touch=5e-5):
+    """The bodies of a wheel that turn: the one that rolls on the road, and the others but for those that touch only the fixed bodies.
+
+    Two bodies touch where a corner of one lies within `touch` metres of a corner of the other.
+    """
+    def touches(one, others):
+        low, high = (f(one, axis=0) for f in (np.min, np.max))
+        near = [o[((o > low - touch) & (o < high + touch)).all(axis=1)] for o in others]
+        near = np.concatenate(near) if near else np.zeros((0, 3))
+        return len(near) > 0 and bool((cKDTree(near).query(one, distance_upper_bound=touch)[0] < touch).any())
+    corners = [body.mesh.vertices for body in wheel.bodies]
+    rolls = int(np.argmax([np.hypot(*(c - wheel.centre)[:, [0, 2]].T).max() for c in corners]))
+    return [body for k, body in enumerate(wheel.bodies)
+            if k == rolls or touches(corners[k], [corners[rolls]]) or not touches(corners[k], [b.mesh.vertices for b in fixed])]
 
 
 def _joined(bodies, names):
