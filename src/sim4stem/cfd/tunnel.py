@@ -19,9 +19,9 @@ is in the force of the reading, which then holds only what the air does to the r
 is what the two would add if they were wall at the pressure of the wall beside them, and `thrust_area` the
 push of the jet that really came out: a few cells across lose a fifth or more of what was asked for.
 
-What the numbers are good for is stated in docs/ideas/cfd.md. In short: at 200 mm and 20 m/s
-the boundary layer is about one cell thick, so read ratios between shapes on the same grid, not
-absolute drag.
+The drag of our car comes from sparse.py, which replaced this tunnel. What its numbers are good for is
+stated in docs/ideas/cfd.md. In short: at 200 mm and 20 m/s the boundary layer is about one cell thick,
+so read ratios between shapes on the same grid, not absolute drag.
 """
 
 from dataclasses import dataclass
