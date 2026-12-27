@@ -2,11 +2,25 @@
 
 Coupled simulation of small vehicles driven by a high-pressure two-phase gas discharge: real-fluid thermodynamics, choked flow and vehicle dynamics, solved together and checked against exact solutions and published data. Around that core sit a boiling cartridge with wall heat transfer, a planar vehicle with slip, lift-off and tether dynamics, 3D model analysis, exact sensitivities and explanations of every result. CO2-powered model race cars are the first application and the source of its race data.
 
+![The air round the car: streamlines coloured by speed](docs/images/car-streamlines.png)
+
+## What it computes
+
+**The air round a real car.** The car comes straight from its CAD file: 17 parts, wheels rolling on a moving road, 20 m/s. The air is solved on the GPU with a lattice Boltzmann method and drawn in Blender. These are drafts with 1 mm cells near the car; a solver with cells of 0.2 mm or finer on the whole surface is being built (`docs/ROADMAP.md`).
+
+| | |
+|---|---|
+| ![Where the air pushes and pulls](docs/images/car-pressure.png) | ![Friction on the surface](docs/images/car-friction.png) |
+| ![Vortices](docs/images/car-vortices.png) | ![The wake](docs/images/car-wake.png) |
+| ![Under the front wing](docs/images/car-front-wing.png) | ![Under the floor](docs/images/car-under-floor.png) |
+
+![Cuts through the wake](docs/images/car-cuts.png)
+
 **The cartridge.** CO2 that boils, cools and freezes while it leaves through a 1 mm hole, with heat from the steel shell.
 
 ![Thrust, pressure, temperature and gas left](docs/images/cartridge.png)
 
-**The race, and why it takes as long as it does.**
+**The race, and why it takes as long as it does.** 20 m in 1.064 s with the paper's model. The shape is from the CAD file and the drag, 22.3 cm², from a first wind tunnel run; the weight, 48.0 g, and the friction are assumed until they are measured (`models/car.py`).
 
 | | |
 |---|---|
@@ -14,15 +28,15 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 ![Finish time of 40,000 virtual cars](docs/images/design-map.png)
 
-**The car as a body in space.** Seventeen equations solved together: it moves, sways, bounces, rolls, pitches and yaws on four wheels that each have their own grip. The rear wheels lift and bounce, skid, and the car weaves along its tether line.
+**The car as a body in space.** Seventeen equations solved together: it moves, sways, bounces, rolls, pitches and yaws on four wheels that each have their own grip. The rear wheels skid at launch and the car weaves along its tether line.
 
 ![Load on each wheel, wheel slip and weave](docs/images/moving-car.png)
 
-**Everything coupled.** One race with every layer, added one at a time and compared with the measured time.
+**Everything coupled.** One race with every layer, added one at a time.
 
 ![Finish time as physics is added](docs/images/layers.png)
 
-The layers above the paper's model use assumed grip, balance and misalignment. They do not bring the cars closer to their measured times (car A 80 ms slow, car B 18 ms fast; the paper's model misses by 58 and 19 ms), so they are predictions to test, not a better answer yet. 
+The layers above the paper's model use assumed grip, balance and misalignment. They are predictions to test, not a better answer yet.
 
 **The same air in a browser.** A page that simulates your car live. It shows your own car if `web/export.py car` has packed it, or any STL that you drop on it. Nothing is uploaded. Its drag number can only compare shapes.
 
@@ -58,7 +72,8 @@ Draw the pictures again with `sim4stem pictures`. What comes next, and why, is i
 | `analysis/` | Why a time is what it is, why one car beats another, exact sensitivities, and the best changes for a given effort |
 | `cfd/` | A 3D lattice Boltzmann wind tunnel on the GPU (Metal), with moving and spinning walls, fine grids nested round the car, a car that points off its path and a jet behind it |
 | `web/` (outside the package) | The wind tunnel as a page: the same scheme in WebGPU, on one uniform grid. `web/export.py` packs your car and writes the reference run |
-| `figures/` | The pictures above, and the GPU ray tracer that draws the air |
+| `figures/` | The charts above, and in `figures/blender/` the pictures of the air |
+| `models/car.py` | Our car: what its CAD file gives, and what is still assumed |
 | `models/full.py` | Every layer in one coupled race |
 | `models/paper.py` | The manuscript's model. Nothing is fitted to race times |
 | `models/site.py` | The website's two calibrated models, pinned as references |
@@ -74,17 +89,17 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 ```
 
 ```bash
-.venv/bin/python -m sim4stem race --mass 49.26 --drag 0.985 --incline 2.25 --wheel 28.24 --inertia 2.816
+.venv/bin/python -m sim4stem race --mass 50 --drag 0.544
 ```
 
 | Command | Answers |
 |---|---|
-| `sim4stem race` | How fast is this car? |
+| `sim4stem race` | How fast is this car? Whatever is not given is taken from our car |
 | `sim4stem explain` | Where does its time go, and what is each input worth? |
 | `sim4stem compare --with drag=0.8 --with mass=48` | Why is the changed car faster or slower? |
 | `sim4stem mesh car.blend --density body=0.19 --weighed wheel=1.75` | What does the 3D model say? |
-| `sim4stem versions old.stl new.stl --density body=0.19 --density '*=1' --drag 0.985 --incline 2.25` | What did a redesign move, and what is each move worth? |
-| `sim4stem lightest car.stl --density body=0.19 --density '*=1' --drag 0.985 --incline 2.25` | How light may the body get, and which grams should go first? |
+| `sim4stem versions old.stl new.stl --density body=0.19 --density '*=1' --drag 0.544 --incline 2.25` | What did a redesign move, and what is each move worth? |
+| `sim4stem lightest car.stl --density body=0.19 --density '*=1' --drag 0.544 --incline 2.25` | How light may the body get, and which grams should go first? |
 | `sim4stem cartridge` | How much does the cartridge model matter? |
 | `sim4stem effects` | What do slip, lift-off, weave, bearings and joints cost? |
 | `sim4stem full` | What does each layer of physics do to the time? |
@@ -99,7 +114,7 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 
 ## Checked against
 
-* **The manuscript (draft v6).** Written from its equations alone, the engine returns its printed results for cars A and B: finish times 1.1936 s and 1.0904 s, peak and finish speeds, thrust, drag and the liquid run-out point (`tests/test_paper_model.py`).
+* **The manuscript (draft v6).** Written from its equations alone, the engine returns the results printed in it for both of its example cars: finish times, peak and finish speeds, thrust, drag and the liquid run-out point (`tests/test_paper_model.py`).
 * **The website.** Both calibrated models return the website's own pinned times (`tests/test_site_models.py`).
 
 ## Rules of this repository

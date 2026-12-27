@@ -9,10 +9,12 @@ from ..analysis import ensemble
 from ..analysis.explain import explain_run
 from ..analysis.sensitivity import sensitivities
 from ..cartridge import closures
+from ..cartridge.transient import TransientCartridge
 from ..mechanics import body as whole, study
-from ..mechanics.tether import Line
-from ..models import full, paper
+from ..models import car as real, full, paper
 from .style import AQUA, BLUE, GRID, INK, ORANGE, QUIET, SURFACE, YELLOW, head, plt, save
+
+ASSUMED = f"Our car from its CAD file: drag {real.DRAG_AREA_CM2:g} cm² from a first wind tunnel run. Its weight, {real.CAR.mass_g:.0f} g, and friction are assumed."
 
 
 def cartridge(folder):
@@ -21,7 +23,7 @@ def cartridge(folder):
     cases = (("Gas held at 18 °C (the paper)", BLUE, steps["isothermal, equilibrium outlet (the paper)"]),
              ("Heat only from the steel shell", ORANGE, steps["same, but heat only from the 21.6 g shell"]),
              ("Fitted to the stand curve", AQUA, steps["the same on a stand"]))
-    runs = [(name, colour, closures.cartridge(**settings)) for name, colour, settings in cases]
+    runs = [(name, colour, closures.cartridge(real.CAR, **settings)) for name, colour, settings in cases]
     figure, axes = plt.subplots(2, 2, figsize=(10, 6.6))
     figure.subplots_adjust(left=0.065, right=0.975, top=0.795, bottom=0.08, hspace=0.38, wspace=0.17)
     head(figure, "Inside the CO₂ cartridge", "8 g of boiling CO₂ leaving through a hole of about 1 mm. Three models of the same half second.")
@@ -45,11 +47,11 @@ def cartridge(folder):
 
 
 def race(folder):
-    """Forces and speed of car A along the track, and what one more newton is worth at each place."""
-    run, slopes = paper.simulate(), sensitivities(ensemble.inputs(), marks=np.linspace(0, 20, 41))
+    """Forces and speed along the track, and what one more newton is worth at each place."""
+    run, slopes = paper.simulate(real.CAR), sensitivities(ensemble.inputs(real.CAR), marks=np.linspace(0, 20, 41))
     figure, axes = plt.subplots(3, 1, figsize=(10, 7.4), sharex=True, height_ratios=(1.25, 1, 0.8))
     figure.subplots_adjust(left=0.065, right=0.90, top=0.855, bottom=0.075, hspace=0.33)
-    head(figure, f"One race, 20 m in {run.finish_time:.4f} s", "Car A of the paper, with nothing fitted to race times.")
+    head(figure, f"One race, 20 m in {run.finish_time:.4f} s", ASSUMED)
     forces, speed, worth = axes
     for values, colour, name in ((run.thrust, BLUE, "Thrust"), (run.drag, ORANGE, "Air drag"), (np.full_like(run.x, run.resistance), AQUA, "Rolling")):
         forces.plot(run.x, values, color=colour, label=name)
@@ -71,11 +73,11 @@ def race(folder):
 
 def budget(folder):
     """Where the time goes, metre by metre."""
-    told = explain_run(ensemble.inputs(), marks=np.linspace(0, 20, 81))
+    told = explain_run(ensemble.inputs(real.CAR), marks=np.linspace(0, 20, 81))
     names = (("drag", "Air drag", BLUE), ("wheel_spin", "Spinning the wheels up", ORANGE), ("resistance", "Rolling resistance", AQUA))
     figure, axis = plt.subplots(figsize=(10, 5.2))
     figure.subplots_adjust(left=0.065, right=0.77, top=0.815, bottom=0.105)
-    head(figure, "Where car A loses its time", f"Milliseconds lost by each point of the track, against {told.losses['thrust_and_mass_only']:.3f} s with thrust and mass alone.")
+    head(figure, "Where the car loses its time", f"Milliseconds lost by each point of the track, against {told.losses['thrust_and_mass_only']:.3f} s with thrust and mass alone.")
     base = np.zeros_like(told.marks)
     for key, name, colour in reversed(names):
         part = 1e3 * told.losses_along[key]
@@ -94,19 +96,19 @@ def design_map(folder, side=200):
     """The finish time of side x side cars: mass against drag."""
     mass, drag = np.linspace(48, 65, side), np.linspace(0.25, 1.15, side)
     grid_mass, grid_drag = np.meshgrid(mass, drag)
-    flat = {name: np.full(side * side, float(value)) for name, value in ensemble.inputs().items()}
+    flat = {name: np.full(side * side, float(value)) for name, value in ensemble.inputs(real.CAR).items()}
     flat["mass_g"], flat["drag_ref_n"] = grid_mass.ravel(), grid_drag.ravel()
     times = ensemble.race_many(flat)[0].reshape(side, side)
     shades = matplotlib_ramp()
     figure, axis = plt.subplots(figsize=(10, 6.2))
     figure.subplots_adjust(left=0.07, right=0.95, top=0.835, bottom=0.09)
-    head(figure, f"{side * side:,} virtual cars", "Finish time against car mass and air drag, everything else as car A. Lines join cars that need the same time.")
+    head(figure, f"{side * side:,} virtual cars", "Finish time against car mass and air drag, everything else as our car. Lines join cars that need the same time.")
     picture = axis.pcolormesh(mass, drag, times, cmap=shades, shading="gouraud", rasterized=True)
     lines = axis.contour(mass, drag, times, levels=np.arange(0.90, 1.5, 0.05), colors=INK, linewidths=0.8, alpha=0.75)
     axis.clabel(lines, fmt="%.2f s", fontsize=8.5, colors=INK)
-    for car in (paper.CAR_A, paper.CAR_B):
-        axis.plot(car.mass_g, car.drag_ref_n, "o", ms=9, color=ORANGE, mec=SURFACE, mew=1.6)
-        axis.annotate(f"Car {car.name}", (car.mass_g, car.drag_ref_n), (0, -9), textcoords="offset points", ha="center", va="top", color="#ffffff", fontweight="bold")
+    car = real.CAR
+    axis.plot(car.mass_g, car.drag_ref_n, "o", ms=11, color=ORANGE, mec=SURFACE, mew=1.6, clip_on=False, zorder=5)
+    axis.annotate("Our car, 1 mm cells", (car.mass_g, car.drag_ref_n), (11, 0), textcoords="offset points", ha="left", va="center", color="#ffffff", fontweight="bold")
     axis.grid(False), axis.set_xlabel("car mass without cartridge, g"), axis.set_title("Air drag at 20 m/s, N")
     bar = figure.colorbar(picture, ax=axis, pad=0.015, fraction=0.035, ticks=np.arange(0.9, 1.5, 0.1), format="%.1f")
     bar.outline.set_visible(False), bar.ax.set_title("finish, s", fontsize=9, color=QUIET, fontweight="normal", loc="left")
@@ -121,19 +123,21 @@ def matplotlib_ramp():
 
 def body(folder):
     """The load on each wheel at launch, wheel slip and the weave along the tether line."""
-    world, line = study.World(paper.CAR_A.resistance_n), Line()
-    runs = [whole.race(world.car, world.supply, line=line, alignment=alignment, air_density=world.rho) for alignment in study.CREW]
+    car = real.CAR
+    gas = TransientCartridge(moving_kg=car.loaded_kg + car.rotational_kg, **closures.STAND_FIT)
+    runs = [whole.race(car, gas, chassis=real.CHASSIS, shape=real.SHAPE, line=real.LINE, alignment=alignment) for alignment in study.CREW]
     run = runs[0]
     figure, axes = plt.subplots(2, 2, figsize=(10, 6.8))
     figure.subplots_adjust(left=0.065, right=0.975, top=0.835, bottom=0.08, hspace=0.42, wspace=0.17)
-    head(figure, "The car as a body in space", "17 equations solved together: forward, sway, bounce, roll, pitch, yaw and four spinning wheels. Assumed balance and grip, not yet tested.")
+    head(figure, "The car as a body in space", "17 equations solved together: forward, sway, bounce, roll, pitch, yaw and four spinning wheels. Weight, balance and grip are assumed, not yet tested.")
     load, rims, path, guide = axes.flat
     ms = 1e3 * run.t
     for k, (name, colour) in enumerate((("Front left", ORANGE), ("Front right", YELLOW), ("Rear left", BLUE), ("Rear right", AQUA))):
         load.plot(ms, run.loads[k], color=colour, lw=1.4, label=name)
         rims.plot(ms, run.rims[k], color=colour, lw=1.4)
     rims.plot(ms, run.velocity[0], color=INK, lw=1.4, label="Car")
-    load.set_title(f"Load on each wheel, N: the rear is up for {1e3 * run.lifted_time:.0f} ms"), load.set_ylim(0, 0.9)
+    lifted = f"the rear is up for {1e3 * run.lifted_time:.0f} ms" if run.lifted_time > 5e-4 else "all four stay down"
+    load.set_title(f"Load on each wheel, N: {lifted}"), load.set_ylim(0, 1.4 * run.loads.max())
     load.legend(loc="upper right", ncols=2, handlelength=1.2, fontsize=8.5)
     rims.set_title("Wheel and car speed, m/s: the rear wheels skid"), rims.set_ylim(0), rims.legend(loc="lower right", handlelength=1.2)
     for axis in (load, rims):
@@ -149,22 +153,19 @@ def body(folder):
 
 
 def layers(folder):
-    """The finish time as physics is added, against the measured time."""
-    figure, axes = plt.subplots(1, 2, figsize=(10, 4.7), sharey=True)
-    figure.subplots_adjust(left=0.235, right=0.965, top=0.75, bottom=0.115, wspace=0.10)
-    head(figure, "Adding physics, one layer at a time", "Finish time in seconds. Each row keeps everything above it. Nothing is fitted to a race time; grip, balance and misalignment are assumed.")
-    for axis, car in zip(axes, (paper.CAR_A, paper.CAR_B)):
-        names, times = zip(*full.simulate(car).layers)
-        rows, measured = np.arange(len(names)), study.MEASURED_S[car.name]
-        axis.axvline(measured, color=QUIET, lw=1.5, ls=(0, (6, 4)))
-        axis.annotate(f"measured {measured:.3f}", (measured, -0.62), (5, 0), textcoords="offset points", color=QUIET, va="center")
-        axis.plot(times, rows, color=BLUE, lw=1.9, alpha=0.55)
-        axis.plot(times, rows, "o", ms=9, color=BLUE, mec=SURFACE, mew=1.6)
-        for row, time in zip(rows, times):
-            axis.annotate(f"{time:.3f}", (time, row), (9, 0), textcoords="offset points", va="center", color=INK)
-        axis.set_title(f"Car {car.name}", pad=14), axis.set_yticks(rows, names), axis.set_ylim(len(names) - 0.6, -0.95)
-        axis.set_xlim(min(*times, measured) - 0.02, max(*times, measured) + 0.035), axis.tick_params(axis="y", labelcolor=INK)
-        axis.grid(axis="y", visible=False)
+    """The finish time as physics is added."""
+    names, times = zip(*full.simulate().layers)
+    rows = np.arange(len(names))
+    figure, axis = plt.subplots(figsize=(10, 4.3))
+    figure.subplots_adjust(left=0.235, right=0.90, top=0.775, bottom=0.115)
+    head(figure, "Adding physics, one layer at a time", "Finish time of our car in seconds. Each row keeps everything above it. Nothing is fitted to a race time;\nweight, grip, balance and misalignment are assumed.")
+    axis.plot(times, rows, color=BLUE, lw=1.9, alpha=0.55)
+    axis.plot(times, rows, "o", ms=9, color=BLUE, mec=SURFACE, mew=1.6)
+    for row, (time, before) in enumerate(zip(times, (None, *times))):
+        change = "" if before is None else f"   {1e3 * (time - before):+.1f} ms".replace("-", "−")
+        axis.annotate(f"{time:.3f}{change}", (time, row), (10, 0), textcoords="offset points", va="center", color=INK, annotation_clip=False)
+    axis.set_yticks(rows, names), axis.set_ylim(len(names) - 0.5, -0.5), axis.tick_params(axis="y", labelcolor=INK)
+    axis.set_xlim(min(times) - 0.004, max(times) + 0.004), axis.grid(axis="y", visible=False)
     save(figure, folder / "layers.png")
 
 

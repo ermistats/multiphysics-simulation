@@ -81,12 +81,13 @@ def sensitivity(car=CAR_A, baseline=STAND_FIT, ranges=RANGES):
 
 
 def main(argv=None):
-    argparse.ArgumentParser(prog="python -m sim4stem.cartridge.closures", description="Car A with every cartridge model.").parse_args(argv)
+    argparse.ArgumentParser(prog="python -m sim4stem.cartridge.closures", description="The car with every cartridge model.").parse_args(argv)
+    from ..models.car import CAR
     print(f"{'closure':49s} {'N s':>6} {'peak N':>7} {'burn s':>7} {'m/s':>5} {'heat J':>7} {'shell K':>8} race s")
-    for name, c, time in compare():
+    for name, c, time in compare(CAR):
         print(f"{name:49s} {c.impulse:6.3f} {c.peak_thrust:7.2f} {c.burn_time:7.3f} {c.exhaust_velocity:5.0f} "
               f"{c.heat_j[-1]:7.0f} {-c.shell_drop_k:8.1f} {time:.4f}")
-    centre, rows = sensitivity()
+    centre, rows = sensitivity(CAR)
     print(f"\nbaseline {centre:.4f} s\n{'setting':22s} {'low':>8} {'high':>8} {'ms at low':>10} {'ms at high':>10}")
     for key, low, high, at_low, at_high, basis in rows:
         print(f"{key:22s} {low:8g} {high:8g} {at_low * 1e3:10.1f} {at_high * 1e3:10.1f}  {basis}")

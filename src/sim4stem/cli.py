@@ -1,5 +1,5 @@
 # © 2026 Ermis Tatsis. All rights reserved.
-"""Physics engine for CO2-powered STEM Racing cars.
+"""Physics engine for CO2-powered STEM Racing cars. Without options every command uses the car of models/car.py.
 
     sim4stem race       one car: finish time, speeds, thrust
     sim4stem explain    where its time goes and what each input is worth
@@ -18,7 +18,7 @@ import argparse
 from importlib import import_module
 
 from . import plausible
-from .models import paper
+from .models import car as real, paper
 
 CAR = {     # option: (field of Car and of analysis.ensemble, help)
     "mass": ("mass_g", "car without cartridge, g"),
@@ -92,7 +92,7 @@ def main(argv=None):
         command = commands.add_parser(name, help=text, description=text)
         command.set_defaults(run=run)
         for option, (field, meaning) in CAR.items():
-            command.add_argument(f"--{option}", type=float, default=getattr(paper.CAR_A, field), help=meaning)
+            command.add_argument(f"--{option}", type=float, default=getattr(real.CAR, field), help=meaning)
         command.add_argument("--temperature", type=float, default=18.0, help="cartridge, C")
     command.add_argument("--with", dest="changes", action="append", type=_change, required=True, metavar="NAME=VALUE",
                          help="what differs in the changed car; may be repeated")
