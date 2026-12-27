@@ -110,3 +110,38 @@ def test_air_that_turns_the_car_turns_it_further():
     q = 0.5 * 1.22 * 100
     assert d[4] == pytest.approx(q * 50e-4 * 0.05 / PLAIN.loaded_kg, rel=1e-6)
     assert d[11] > 0.9 * q * 100e-6 * 0.05 / jz
+
+
+def test_the_air_turns_a_yawed_car_as_two_forces_by_hand_do():
+    """Lift the car off the track, and the air alone is left: a push at a known place, worked out on paper.
+
+    A side force S and a drag D that act 30 mm ahead of the point the moment belongs to make N = 30 mm x the part of
+    both across the car. Told in that way, the car must turn as if they acted there.
+    """
+    nose, path, speed, ahead = 0.10, 0.03, 12.0, 0.030                  # rad to the left of the track, of the path; m/s; m
+    slant, q, drag_area = nose - path, 0.5 * 1.22 * 144, 25e-4
+    car = PLAIN.with_(drag_ref_n=0.5 * 1.22 * 400 * drag_area)
+    side, drag = q * 40e-4 * slant, q * drag_area * (1 + 5 * slant ** 2)
+    across = side * math.cos(slant) + drag * math.sin(slant)
+    shape = body.Shape(side_area_cm2=40.0, yaw_drag=5.0, yaw_about_mm=70.0, yaw_volume_cm3=1e6 * ahead * across / q / slant)
+    made_car = made(car, shape=shape, chassis=vehicle.Chassis(drag_height_mm=22.0))
+    state = np.zeros(17)
+    state[2], state[3], state[4], state[8] = 5.0, speed * math.cos(path), speed * math.sin(path), nose
+    state[16] = 1e-12
+    mass, behind, _, (_, _, jz) = made_car.balance(1e-12)
+    d = made_car.solve(0.0, state)
+    ahead_of_centre = behind - (0.070 - ahead)                          # stations count backwards from the front axle
+    assert d[11] == pytest.approx(ahead_of_centre * across / jz, rel=2e-3)
+    left_of_path = side * np.array([-math.sin(path), math.cos(path)]) - drag * np.array([math.cos(path), math.sin(path)])
+    assert mass * np.array(d[3:5]) == pytest.approx(left_of_path, rel=1e-9)
+
+
+def test_the_air_resists_turning():
+    """A car that turns in place on its path at the rate r feels N = -q W r / v and no force across."""
+    car, rate, speed = made(shape=body.Shape(yaw_damping_cm4=3000.0)), 1.5, 20.0
+    state = np.zeros(17)
+    state[2], state[3], state[11], state[16] = 5.0, speed, rate, 1e-12
+    d = car.solve(0.0, state)
+    _, _, _, (_, _, jz) = car.balance(1e-12)
+    assert d[11] == pytest.approx(-0.5 * 1.22 * speed ** 2 * 3000e-8 * rate / speed / jz, rel=1e-9)
+    assert d[4] == pytest.approx(0, abs=1e-12)

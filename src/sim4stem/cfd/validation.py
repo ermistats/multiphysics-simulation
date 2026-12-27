@@ -3,6 +3,7 @@
 
     python -m sim4stem.cfd.validation analytic | sphere | cube | ahmed | wheel | cars | storage | speed
     python -m sim4stem.cfd.validation seams | nested-sphere | nested-ahmed | nested-wheel | test-car
+    python -m sim4stem.cfd.validation yaw | nested-yaw | plate | base-jet | blowing | jet
 
 Published values used (what was opened to read them is listed in docs/ideas/cfd.md):
     sphere Re 100, 300   Cd 1.084-1.10, 0.655-0.683   table 5 of arXiv:1604.01814 (its own and six other studies)
@@ -11,6 +12,11 @@ Published values used (what was opened to read them is listed in docs/ideas/cfd.
     cube, face on        Cd 1.05 for Re 1e4-1e6       MIT OpenCourseWare 16.01, table of 3D bodies
     Ahmed body, 261 mm   Cx 0.412 at Re_height 65 000, on four 8 mm legs, 20 mm clear   arXiv:2504.01231
     hollow base          -9.5 % drag for a depth of 0.33 heights   Lucas et al., J. Fluid Mech. (2017)
+    square back in yaw   Cy 0.43, Cx 0.325 -> 0.366 from 0 to 5 deg   figure 13 of doi:10.1017/jfm.2022.382, read off its colours
+    jet from a cylinder  base Cd 0.17, 0.75, 0.99 at jet momentum 0, 10, 25 q S; a choked jet a third of that gain
+                         figures 7 and 5a of College of Aeronautics Note 60 (1957) and Report 129 (1960), A. H. Craven
+    jet from a plate     pulls it back with 0.9 % of its thrust, plate 69.5 times the nozzle   figure 5 of NASA TM 100032
+    blowing at a base    base drag 0.189 -> 0.165, drag -5 % at a flow of 0.0244 U w h   arXiv:2504.01231
 """
 
 import sys
@@ -20,7 +26,7 @@ import numpy as np
 
 from ..geometry import testcar
 from ..geometry.car import analyse
-from . import shapes
+from . import shapes, yaw
 from .lattice import Lattice, Wall
 from .nested import NestedLattice, NestedTunnel
 from .tunnel import WindTunnel
@@ -199,13 +205,119 @@ def nested_ahmed(cells, cavity=0.0, coarsen=3, lengths=16, warm_up=7, **settings
     return tunnel, tunnel.run(lengths, warm_up)
 
 
-def test_car(cell, coarsen=2, lengths=16, warm_up=7, shape=None, **settings):
-    """The plain car of geometry/testcar.py with a cartridge in it, at 20 m/s on a moving road."""
+def square_back(cell, yaw_deg, coarsen=2, lengths=16, warm_up=7, **settings):
+    """The 560 x 180 x 200 mm body of doi:10.1017/jfm.2022.382 at 16 m/s, 20 mm over a fixed floor on four 15 mm legs.
+
+    Its forces are along and across the body, as in `Reading.force`. Assumed: where the legs stand and the
+    floor's boundary layer. The section of the tunnel is theirs, but the sides are open.
+    """
+    length = 0.560
+    body = shapes.ahmed(length, cell / coarsen, 0.020 / length, 0.015 / length, section=(180 / 560, 200 / 560, 70 / 560))
+    tunnel = NestedTunnel(body, cell / coarsen, coarsen, speed=16.0, yaw_deg=yaw_deg, moving_road=False,
+                          **{"margins": (0.8, 1.5, 0.91, 0.68), "half_storage": True, **settings})
+    return tunnel, tunnel.run(lengths, warm_up)
+
+
+def blown_ahmed(cells, flow, lengths=16, **settings):
+    """`nested_ahmed` that blows air out of a tenth of its base at `flow` times U w h m3/s. The nozzle is round, theirs square.
+
+    Returns (tunnel, reading, drag coefficient, base drag coefficient), the nozzle's place counted as wall.
+    """
+    length, area = 0.261, 0.09725 * 0.072
+    nozzle = shapes.Jet(length, 0.09725 / 2, 0.020 + 0.072 / 2, (0.1 * area / np.pi) ** 0.5, 0.2 * area * (flow / 0.1) ** 2)
+    tunnel, r = nested_ahmed(cells, lengths=lengths, jet=nozzle, **settings)
+    base = r.load[r.points[:, 0] > length - 0.75 * tunnel.cell, 0].sum() - r.part_force[-2:, 0].sum()
+    base /= 0.5 * tunnel.density * tunnel.speed ** 2
+    return tunnel, r, (r.drag_area + r.end_area) / area, (base + r.end_area) / area
+
+
+def base_jet(cells, momentum, lattice_speed, lengths=6, warm_up=2.5, coarsen=2):
+    """(jet momentum over q S as it came out, base drag coefficient, mean base pressure) of Craven's cylinder.
+
+    102 mm wide, 19 mm jet from the middle of its flat base, 36.6 m/s, tunnel of 9 widths. Its nose and length are
+    assumed (an ellipsoid, 3.5 widths in all). The ring of 2.6 cells round the jet is left out, and pressures count
+    from the one ahead of the body, because at a low lattice speed the outlet lifts all of them.
+    """
+    wide = 0.1016
+    cell, length = wide / cells / coarsen, 3.5 * wide
+    x, count = (np.arange(int(round(length / cell))) + 0.5) * cell, 2 * int(np.ceil(0.5 * wide / cell))
+    y = (np.arange(count) + 0.5 - count / 2) * cell
+    radius = 0.5 * wide * np.sqrt(np.clip(1 - np.clip(1 - x / wide, 0, 1) ** 2, 0, 1))
+    solid = np.hypot(*np.meshgrid(y, y, indexing="ij"))[None] <= radius[:, None, None]
+    area, middle, nozzle = np.pi * wide ** 2 / 4, count * cell / 2, 0.1875 * wide / 2
+    blown = shapes.Jet(len(x) * cell, middle, middle, nozzle, max(momentum, 1e-9) * area, face=nozzle + 2.6 * cell * coarsen)
+
+    def room(ahead, behind, side):
+        return tuple(np.array([ahead, behind, side, side]) * wide / length)
+    tunnel = NestedTunnel(solid, cell, coarsen, speed=36.6, road=False, jet=blown, lattice_speed=lattice_speed,
+                          wraps=(room(0.2, 1.6, 0.3), room(0.8, 4, 1.0), room(2, 7, 2.2)), margins=room(4, 12, 4))
+    r = tunnel.run(lengths, warm_up)
+    outer, step = tunnel.lattice.grids[0], tunnel.cell
+    ahead = outer.observe((3, 2, 2, 5, outer.shape[1] - 2, outer.shape[2] - 2))[1].mean() / 3 / (0.5 * lattice_speed ** 2)
+    away = np.hypot(r.points[:, 1] - middle, r.points[:, 2] - middle)
+    base = (np.abs(r.points[:, 0] - len(x) * cell) < 0.75 * step) & (away > blown.face)
+    straight = base & (np.abs(r.points[:, 1:] / step % 1 - 0.5) < 0.1).all(axis=1)
+    pressure = -r.load[base, 0].sum() / (straight.sum() * step ** 2) / (0.5 * tunnel.density * tunnel.speed ** 2) - ahead
+    return r.thrust_area / area, -pressure * (1 - 0.1875 ** 2), pressure
+
+
+def plate(cells, area_ratio=69.5, coarsen=2, box=1.0, lattice_speed=0.04):
+    """(share of the thrust that a round plate is pulled back with, its error) by a jet from its middle into still air.
+
+    The nozzle is 12 mm and `cells` cells wide and blows 100 m/s; the plate is a quarter of that thick. The jet
+    runs for 160 nozzle widths over its speed and the last 100 are averaged.
+    """
+    wide, cell = 0.012, 0.012 / cells / coarsen
+    count, deep = 2 * int(np.ceil(wide * area_ratio ** 0.5 / cell / 2)), int(round(wide / 4 / cell))
+    y, z = np.meshgrid(*[(np.arange(count) + 0.5) * cell - count * cell / 2] * 2, indexing="ij")
+    disc = np.hypot(y, z) <= wide * area_ratio ** 0.5 / 2
+    middle = count * cell / 2
+    nozzle = shapes.Jet(deep * cell, middle, middle, wide / 2, 2 * np.pi * wide ** 2 / 4 * 5.0 ** 2, face=wide / 2 + 2.6 * cell * coarsen)
+
+    def room(ahead, behind, side):
+        return tuple(np.array([ahead, behind, side, side]) * wide / (deep * cell))
+    tunnel = NestedTunnel(np.repeat(disc[None], deep, 0), cell, coarsen, speed=20.0, road=False, still=True, jet=nozzle, lattice_speed=lattice_speed,
+                          wraps=(room(1.5, 14, 1.5), room(6, 30, 6), room(14, 50, 14)), margins=room(30 * box, 90 * box, 30 * box))
+    unit = wide / (deep * cell) / 5.0           # the plate's thickness is the tunnel's length
+    r = tunnel.run(160 * unit, 60 * unit)
+    return (r.drag_area + r.end_area) / r.thrust_area, r.drag_area_error / r.thrust_area
+
+
+def jet_car(cell, area_cm2, width_mm, lattice_speed, coarsen=2, lengths=8, warm_up=3, **settings):
+    """The test car blowing at C = `area_cm2` (cfd/jet.py): (tunnel, reading, CdA in cm2 with the cartridge's end counted as wall).
+
+    Three things that a run without a jet does not need. The tunnel is wider, for the air that the jet draws in.
+    The end is counted at the pressure of the body's rear face, because the wall beside the nozzle feels the
+    lattice's thick jet edge. And drag moves with the lattice speed, 13 % from 0.1 to 0.01 on 2 mm cells, so
+    compare only runs with the same one.
+    """
+    geometry = analyse(testcar.build().mesh, unit="m")
+    voxels, wheels = geometry.flow_grid(cell / coarsen)
+    axle, middle, height = wheels[0]["x"], 0.5 * voxels.solid.shape[1] * voxels.cell, float(geometry.chamber.closed[2])
+    nozzle = shapes.Jet(axle + float(geometry.chamber.cartridge_end[0]), middle, height, 0.5e-3 * width_mm, 1e-4 * area_cm2, face=11e-3)
+    tunnel = NestedTunnel(voxels.solid, voxels.cell, coarsen, wheels=[shapes.Wheel(**w) for w in wheels], jet=nozzle, lattice_speed=lattice_speed,
+                          **{"wraps": ((0.08, 0.35, 0.1, 0.1), (0.25, 0.9, 0.3, 0.3), (0.8, 2.0, 0.8, 0.8)), "margins": (1.6, 4.0, 1.8, 1.8), **settings})
+    r = tunnel.run(lengths, warm_up)
+    x, y, z = r.points.T
+    rear = (np.abs(x - axle - 0.157) < 0.75 * cell) & (np.maximum(np.abs(y - middle), np.abs(z - height)) < 13.5e-3)
+    straight = rear & (np.abs(y / cell % 1 - 0.5) < 0.1) & (np.abs(z / cell % 1 - 0.5) < 0.1)      # one link per cell of the face
+    pressure = r.load[rear, 0].sum() / (straight.sum() * cell ** 2) / (0.5 * tunnel.density * tunnel.speed ** 2)
+    return tunnel, r, 1e4 * (r.drag_area + pressure * tunnel.end)
+
+
+def test_car(cell, coarsen=2, lengths=16, warm_up=7, shape=None, turning=0.0, **settings):
+    """The plain car of geometry/testcar.py with a cartridge in it, at 20 m/s on a moving road.
+
+    Moments are about the middle of the road, yaw.ABOUT_MM behind the front axle. `turning` bends the car (yaw.bent).
+    """
     geometry = analyse(testcar.build(shape or testcar.Shape()).mesh, unit="m")
     voxels, wheels = geometry.flow_grid(cell / coarsen)
-    tunnel = NestedTunnel(voxels.solid, cell / coarsen, coarsen, wheels=[shapes.Wheel(**w) for w in wheels],
-                          **{"half_storage": True, **settings})
-    return tunnel, tunnel.run(lengths, warm_up)
+    solid, wheels = voxels.solid, [shapes.Wheel(**w) for w in wheels]
+    about = wheels[0].x + 1e-3 * yaw.ABOUT_MM
+    if turning:
+        solid, wheels = yaw.bent(solid, voxels.cell, wheels, turning, about)
+    tunnel = NestedTunnel(solid, voxels.cell, coarsen, wheels=wheels, **{"half_storage": True, **settings})
+    return tunnel, tunnel.run(lengths, warm_up, (about, 0.5 * solid.shape[1] * voxels.cell, 0.0))
 
 
 test_car.__test__ = False           # not a pytest case
@@ -257,6 +369,11 @@ def _row(name, tunnel, reading, area, started):
     print(f"{name:42s} {len(tunnel.lattice.grids)} grids, {cells:5.1f} M cells  blockage {tunnel.blockage:.3f}  "
           f"Cd {reading.drag_area / area:.3f} +- {reading.drag_area_error / area:.3f}  Cl {reading.lift_area / area:+.3f}  "
           f"{time.time() - started:.0f} s", flush=True)
+
+
+# cell, width of the jet in mm, lattice speed, C asked for in cm2 (what comes out is a fifth to a third less)
+JETS = ((2e-3, 12, 0.033, 100), (2e-3, 12, 0.0182, 330), (2e-3, 12, 0.0105, 1000), (2e-3, 16, 0.0243, 330),
+        (1e-3, 12, 0.0162, 250), (1e-3, 8, 0.0162, 300))
 
 
 def main(what):
@@ -332,6 +449,47 @@ def main(what):
         for cell in (2e-3, 1e-3):
             started = time.time()
             _row(f"test car, {cell * 1e3:g} mm (CdA cm2)", *test_car(cell), 1e-4, started)
+    elif what == "yaw":
+        for cell, angles in ((1.5e-3, (0, 3, -3, 6, -6)), (1e-3, (0, 3, -3, 6, -6))):
+            rows = []
+            for angle in angles:
+                _, r = test_car(cell, yaw_deg=float(angle))
+                rows.append((angle, 1e4 * r.drag_area, 1e4 * r.drag_area_error, 1e4 * r.side_area, 1e4 * r.side_area_error,
+                             1e6 * r.yaw_volume, 1e6 * r.yaw_volume_error))
+                print(f"{cell * 1e3:g} mm, ({', '.join(f'{value:.2f}' for value in rows[-1])}),", flush=True)
+            turned = []
+            for rate in (0.6, -0.6):
+                r = test_car(cell, coarsen=4, turning=rate, yaw_deg=0.0)[1]
+                turned.append((rate, 1e6 * r.yaw_volume, 1e6 * r.yaw_volume_error))
+                print(f"{cell * 1e3:g} mm, bent, ({', '.join(f'{value:.2f}' for value in turned[-1])}),", flush=True)
+            print("    yaw_damping_cm4 {:8.0f} +- {:.0f}".format(*yaw.damping(turned)))
+            values, errors = yaw.fit(rows)
+            for name in values:
+                print(f"    {name:16s}{values[name]:8.2f} +- {errors[name]:.2f}")
+    elif what == "nested-yaw":
+        for cell in (4e-3, 2e-3):
+            for angle in (0.0, -5.0):
+                started = time.time()
+                tunnel, r = square_back(cell, angle)
+                area = 0.5 * tunnel.density * tunnel.speed ** 2 * 0.180 * 0.200
+                _row(f"square back {cell * 1e3:g} mm, yaw {angle:g}, Cy {r.force[1] / area:+.3f} +- {r.force_error[1] / area:.3f}, Cx {r.force[0] / area:.3f}; along the path",
+                     tunnel, r, 0.180 * 0.200, started)
+    elif what == "base-jet":
+        for momentum, speed in ((0.0, 0.0185), (10.0, 0.0185), (25.0, 0.0117)):
+            print("cylinder with a jet from its base: momentum {:.1f} q S, base Cd {:.3f}".format(*base_jet(48, momentum, speed)[:2]), flush=True)
+    elif what == "plate":
+        for cells, box in ((8, 1.0), (8, 3.0), (12, 1.0)):
+            print(f"nozzle {cells} cells wide, room x {box:g}: the jet pulls the plate back with {{:.4f}} +- {{:.4f}} of its thrust".format(*plate(cells, box=box)), flush=True)
+    elif what == "blowing":
+        for cells in (130, 261):
+            for flow in (0.0, 0.0244):
+                _, r, drag, base = blown_ahmed(cells, flow, 30 if cells < 200 else 16)
+                print(f"Ahmed {261 / cells:.1f} mm, blowing {flow}: Cd {drag:.4f} +- {r.drag_area_error / 0.09725 / 0.072:.4f}, base {base:.4f}", flush=True)
+    elif what == "jet":
+        for cell, width, speed, area in JETS:
+            without = jet_car(cell, 0.0, width, speed)[2]
+            _, r, drag = jet_car(cell, area, width, speed)
+            print(f"{cell * 1e3:g} mm, jet {width} mm wide, C {1e4 * r.thrust_area:.0f} cm2: CdA {without:.2f} -> {drag:.2f} +- {1e4 * r.drag_area_error:.2f}", flush=True)
     elif what == "speed":
         for half in (False, True):
             rate, memory = speed(half)

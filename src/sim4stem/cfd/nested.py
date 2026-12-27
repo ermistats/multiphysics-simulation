@@ -163,9 +163,11 @@ class NestedTunnel(WindTunnel):
 
     def __init__(self, solid, cell, coarsen=1, speed=20.0, density=1.2, viscosity=AIR_VISCOSITY, wheels=(), road=True,
                  moving_road=True, reynolds=None, wraps=((0.08, 0.35, 0.1, 0.1), (0.25, 0.9, 0.3, 0.3)),
-                 margins=(0.8, 1.7, 0.6, 0.75), lattice_speed=0.1, half_storage=False):
+                 margins=(0.8, 1.7, 0.6, 0.75), lattice_speed=0.1, half_storage=False, yaw_deg=None, jet=None,
+                 still=False):
         solid, near = self._read(solid, cell, coarsen, speed, density, viscosity, road, reynolds, lattice_speed, wheels)
-        rolling = lattice_speed if road and moving_road else 0.0
+        wind, sides = self._turn(yaw_deg, still)
+        rolling = wind if road and moving_road else (0.0, 0.0, 0.0)
         size, length = np.array(solid.shape), self.length_cells
         depth = len(wraps)
 
@@ -200,7 +202,7 @@ class NestedTunnel(WindTunnel):
         sponge = int(margins[1] * length / 2 ** depth) // 4
         if tunnel[0] - 1 - sponge < seats[-1][0] + shapes[-2][0] / 2 + 2:
             raise ValueError("The inner grids reach into the sponge before the outlet.")
-        ground = (Wall(velocity=(rolling, 0.0, 0.0)),) if road else ()
+        ground = (Wall(velocity=rolling),) if road else ()
 
         def empty(shape):
             labels = np.zeros(shape, np.uint8)
@@ -208,18 +210,18 @@ class NestedTunnel(WindTunnel):
                 labels[:, :, 0] = 1
             return labels
 
-        faces = ("inlet", "outlet", "slip", "slip", "wall" if road else "slip", "slip")
-        grid = Lattice(empty(tunnel), self.lattice_viscosity / 2 ** depth, ground, faces, inlet=(lattice_speed, 0.0, 0.0),
+        faces = ("inlet", "outlet", sides, sides, "wall" if road else "slip", "slip")
+        grid = Lattice(empty(tunnel), self.lattice_viscosity / 2 ** depth, ground, faces, inlet=wind,
                        sponge=sponge, sponge_viscosity=0.02, half_storage=half_storage)
         seams = ("seam",) * 4 + ("wall" if road else "seam", "seam")
         for shape, seat in zip(shapes[-2:0:-1], seats[:0:-1]):
             grid = NestedLattice(empty(shape), grid, seat, ground, seams)
-        labels, distance, walls = self._fill(tuple(int(n) for n in shapes[0]), solid, near, wheels, road, rolling)
+        labels, distance, walls = self._fill(tuple(int(n) for n in shapes[0]), solid, near, wheels, road, rolling, jet)
         self.lattice = NestedLattice(labels, grid, seats[0], walls, seams, distance)
         random = np.random.default_rng(0)
         for grid in self.lattice.grids:                     # 1 % of noise, as in WindTunnel
             noise = random.random((*grid.shape, 3), np.float32)
             noise -= 0.5
             noise *= 0.02 * lattice_speed
-            noise[..., 0] += lattice_speed
+            noise += np.array(wind, np.float32)
             grid.set_state(noise)

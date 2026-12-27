@@ -37,8 +37,8 @@ Tests 1 to 3 fit in one session. Before any of them: open the paper's CFD set-up
 | 2 | ~~Fine cells only near the car~~ **Done** (`cfd/nested.py`): grids inside grids, each with half the cell and half the step | Spheres agree with published drag within 3 %, and a published 9.5 % gain of a hollow base comes out at 9.0 ± 1.5 %. The car-like body went from 67 to 19 % too high and still falls with every refinement, so an absolute drag is good to about 20 %. Next: finer grids on the nose and wheels alone | |
 | 3 | ~~From track data to forces~~ **Done** (`mechanics/track.py`, `sim4stem track`, [how to test](TRACK-TESTS.md)) | On made-up sessions it finds the drag area to about 0.5 cm² and friction to about 0.001 N, and its stated errors match its real ones | |
 | 4 | ~~Drag map on the 3D model~~ **Done** (`sim4stem pictures drag`) | On the test car the front wheels make 40 % of the pressure drag, the back of the body 18 %, the rear wheels 16 %. With 0.5 mm cells near the car the shares of all the drag are 38 % for the front wheels, 13 % for the rear ones and 49 % for the body and wings together. The wheels are the least certain part | |
-| 5 | **Drag with the jet on** | The gas leaves through the base while the car gains its speed. If drag changed by 20 % meanwhile, the race would change by 41 ms. Nobody's drag number includes it | M |
-| 6 | **Yaw in the air.** Side force, yaw moment and extra drag of a car that points 2-5° off | Missing from the weave | M |
+| 5 | ~~Drag with the jet on~~ **Done as a range** (`cfd/jet.py`, `sim4stem pictures jet`) | The jet adds drag, 2 to 6 cm² at 19 m/s on the test car's 24: 8 to 23 ms for car A. The solver cannot run a choked CO2 jet, and at the same push measured jets differ by a factor of three between subsonic and choked, so there is no single number. The low end is likelier. A back that tapers to the cartridge avoids most of it | |
+| 6 | ~~Yaw in the air~~ **Done** (`cfd/yaw.py`, `sim4stem pictures yaw`) | On the test car the air turns the nose further, but it also resists the turning, which the model did not have. Together with side force and extra drag it costs car A 1.9 ms and car B 1.1 ms (5 at most), with the test car's coefficients borrowed. Side force agrees with a published body within 5 %; for the yaw moment there was nothing to compare with | |
 | 7 | ~~Two versions of a car compared~~ **Done** (`geometry/versions.py`, `sim4stem versions`, `sim4stem pictures versions`) | On the test car every region's volume is within 1.2 % of the closed form (all together within 0.1 %) and the parts miss the full rerun by 0.003 ms of 9.5. Drag is an input or an assumption, never a result | |
 | 8 | ~~Lightest body inside the rules~~ **Done** (`geometry/lightest.py`, `sim4stem lightest`, `sim4stem pictures lightest`) | On the test car the rules keep 5.9 of the body's 31.7 g, but only 1.5 g (14 ms) can be used before the car is at 48.0 g. Strength is not checked | |
 | 9 | **Shape search on the GPU** | 10 % of drag is 28 ms. An optimiser finds the solver's errors first, so the best shapes must be run again at 0.5 mm | M |
@@ -46,7 +46,7 @@ Tests 1 to 3 fit in one session. Before any of them: open the paper's CFD set-up
 
 ## Not worth doing
 
-- **More layers of physics before the tests.** With every layer on, car A misses by 78 ms and car B by 19 ms; the paper's model misses by 58 and 19 ms. The missing piece is data, not equations.
+- **More layers of physics before the tests.** With every layer on, car A misses by 80 ms and car B by 18 ms; the paper's model misses by 58 and 19 ms. The missing piece is data, not equations.
 - **Races on the GPU.** One processor core already runs about 100 000 races a second.
 - **Rolling hysteresis, wheel windage, drag that changes with speed:** 2 ms or less each.
 - **Correcting the wind tunnel with one factor.** With fine cells its error is 1-3 % on a cube and 19-33 % on a rounded nose.

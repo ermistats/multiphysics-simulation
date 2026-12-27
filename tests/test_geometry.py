@@ -254,6 +254,12 @@ def test_car_voxels(analysed):
     assert v.centres(2)[np.flatnonzero(v.solid.any(axis=(0, 1)))[0]] < 0.5e-3        # wheels stand on z = 0
 
 
+def test_flow_grid_does_not_know_left_from_right(analysed):
+    """At 1 mm the inner faces of the front wheels pass through cell centres, and only one side used to get those cells."""
+    solid = analysed.flow_grid(1e-3)[0].solid
+    assert (solid == solid[:, ::-1]).all()
+
+
 def test_flow_grid(analysed):
     v, wheels = analysed.flow_grid(0.5e-3)
     assert v.origin[2] == 0 and v.solid.shape[1] % 2 == 0 and v.solid[:, :, 0].any()

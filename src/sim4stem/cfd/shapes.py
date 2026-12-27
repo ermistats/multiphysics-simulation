@@ -14,17 +14,43 @@ ROUNDING = 1e-9     # keeps both sides alike when a face passes through cell cen
 
 @dataclass(frozen=True)
 class Wheel:
-    """An upright disc on an axle along y; coordinates from the corner of the mask."""
+    """An upright disc on an axle along y; coordinates from the corner of the mask.
+
+    With `toe` (rad, about z) its plane is slanted: it runs along (cos toe, sin toe).
+    """
 
     x: float
     y: float
     z: float
     radius: float
     width: float
+    toe: float = 0.0
 
     def mask(self, x, y, z, margin=ROUNDING):
         """Points inside the disc, or within `margin` of it."""
-        return ((x - self.x) ** 2 + (z - self.z) ** 2 <= (self.radius + margin) ** 2) & (np.abs(y - self.y) <= self.width / 2 + margin)
+        aside = y - self.y - np.tan(self.toe) * (x - self.x)
+        return ((x - self.x) ** 2 + (z - self.z) ** 2 <= (self.radius + margin) ** 2) & (np.abs(aside) <= self.width / 2 + margin)
+
+
+@dataclass(frozen=True)
+class Jet:
+    """A round nozzle in a face that looks downstream, blowing evenly along x; coordinates from the corner of the mask.
+
+    `momentum_area` is its momentum flux over the dynamic pressure rho U^2 / 2, as CdA is for a drag, m2.
+    `face` is the radius of the round end that the nozzle sits in. The jet's edge is a cell or two thick on the
+    lattice and sucks at the wall right beside it as no thin edge would, so that ring is reported on its own.
+    """
+
+    x: float                    # of the face
+    y: float
+    z: float
+    radius: float
+    momentum_area: float
+    face: float = 0.0
+
+    def mask(self, x, y, z, cell, radius):
+        """The cells whose rear side is the nozzle, or would be if it had this radius."""
+        return ((y - self.y) ** 2 + (z - self.z) ** 2 <= (radius + ROUNDING) ** 2) & (np.abs(x - self.x) < 1.5 * cell)
 
 
 def _centres(size, cell):
@@ -42,15 +68,15 @@ def box(size, cell):
     return np.ones([max(1, int(round(s / cell))) for s in size], bool)
 
 
-def ahmed(length, cell, clearance=50 / 1044, leg=0.0, cavity=0.0):
+def ahmed(length, cell, clearance=50 / 1044, leg=0.0, cavity=0.0, section=(389 / 1044, 288 / 1044, 100 / 1044)):
     """The generic car of Ahmed, Ramm & Faltin (1984) with a square back; the mask starts at the road.
 
-    Proportions of the 1044 mm original: 389 wide, 288 high, front edges rounded at 100.
+    `section` is its width, height and front rounding: 389, 288 and 100 mm on the 1044 mm original.
     `clearance` under the floor and the diameter of the four `leg`s are fractions of the length;
     `cavity` is the depth, in heights, of a hollow base behind walls 0.05 heights thick.
     """
-    k = length / 1044
-    width, height, gap, edge = 389 * k, 288 * k, clearance * length, 100 * k
+    width, height, edge = (length * part for part in section)
+    gap = clearance * length
     x, y, z = _centres((length, width, gap + height), cell)
     z = z - gap
     nose = np.maximum(edge - x, 0)          # distances past the start of each front rounding

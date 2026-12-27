@@ -172,13 +172,17 @@ class CarGeometry:
 
         Each wheel is a dict of x, y, z, radius and width in m from the corner of the grid.
         A loaded cartridge is filled in as a plain 18 mm cylinder; its narrow neck is left out.
+        A cell whose centre lies exactly on a side face is solid on both sides of the car.
         """
         mesh = self.mesh
         low, high = mesh.bounds
         end = max(high[0], self.chamber.cartridge_end[0]) if cartridge and self.chamber else high[0]
         half = int(np.ceil(max(-low[1], high[1]) / cell))
         origin = np.array([low[0], -half * cell, 0.0])
-        voxels = voxelise(mesh, cell, origin, (int(np.ceil((end - low[0]) / cell)), 2 * half, int(np.ceil(high[2] / cell))))
+        shape = (int(np.ceil((end - low[0]) / cell)), 2 * half, int(np.ceil(high[2] / cell)))
+        voxels = voxelise(mesh, cell, origin, shape)
+        mirrored = Mesh(mesh.vertices * (1, -1, 1), mesh.faces[:, ::-1])        # the ray decides ties to one side
+        voxels.solid[:] |= voxelise(mirrored, cell, origin, shape).solid[:, ::-1]
         if cartridge and self.chamber:
             x, y, z = np.meshgrid(*(voxels.centres(k) for k in range(3)), indexing="ij", sparse=True)
             along = (x - self.chamber.closed[0]) / self.chamber.direction[0]

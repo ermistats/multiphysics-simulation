@@ -57,8 +57,11 @@ class Shape:
     rear_track_mm: float = 51.5
     roll_gyration_mm: float = 16.0
     yaw_gyration_mm: float = 55.0
-    side_area_cm2: float = 0.0      # aerodynamic side force per radian of yaw, over q
+    # Of a car whose nose points off its path (cfd/yaw.py). Forces are along the path and across it.
+    side_area_cm2: float = 0.0      # aerodynamic side force per radian of yaw, over q; positive to the side the nose is on
     yaw_volume_cm3: float = 0.0     # aerodynamic yaw moment per radian of yaw, over q; positive turns it further
+    yaw_about_mm: float | None = None   # the point of that moment, behind the front axle; None: the centre of mass
+    yaw_damping_cm4: float = 0.0    # aerodynamic moment against turning at the rate r, over q r / speed
     yaw_drag: float = 0.0           # drag area grows as 1 + yaw_drag * angle^2 (rad)
 
 
@@ -188,7 +191,9 @@ class _Body:
             pull, sideways = q_air * area, q_air * 1e-4 * self.shape.side_area_cm2 * slant
             air = ((-pull * vx - sideways * vy) / speed, (-pull * vy + sideways * vx) / speed)
             add(out(0.0, 0.0, 1e-3 * chassis.drag_height_mm - radius - height), (*air, 0.0))
-            moment[2] += q_air * 1e-6 * self.shape.yaw_volume_cm3 * slant
+            moment[2] += q_air * (1e-6 * self.shape.yaw_volume_cm3 * slant - 1e-8 * self.shape.yaw_damping_cm4 * wz / speed)
+            if self.shape.yaw_about_mm is not None:     # the force across the car, ahead of the centre of mass or behind it
+                moment[2] += (behind - 1e-3 * self.shape.yaw_about_mm) * (sideways * math.cos(slant) + pull * math.sin(slant))
             add(out(behind, 0.0, -height), (0.0, 0.0, q_air * 1e-4 * chassis.lift_area_front_cm2))
             add(out(behind - 1e-3 * chassis.wheelbase_mm, 0.0, -height), (0.0, 0.0, q_air * 1e-4 * chassis.lift_area_rear_cm2))
         back = behind - 1e-3 * chassis.cartridge_behind_mm

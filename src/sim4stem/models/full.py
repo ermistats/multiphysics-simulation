@@ -6,8 +6,10 @@
     layer 3     a rigid body on four wheels that slip and lift, held straight (mechanics/body.py)
     layer 4     ball bearings and wheel windage from a published rig (mechanics/resistance.py)
     layer 5     the same body free to sway, yaw and roll against the tether line
+    layer 6     side force, yaw moment and extra drag of the air while the car points off its path (cfd/yaw.py).
+                They were computed on the generated test car and are borrowed for every other car
 
-Layers 3 to 5 are one system of 17 equations, solved together. Nothing is fitted to a race time. The
+Layers 3 to 6 are one system of 17 equations, solved together. Nothing is fitted to a race time. The
 cartridge's hole, cone, opening and boiling come from one published stand curve; grip, guide friction,
 balance and misalignment are assumed. So this is a prediction to test, not a better answer than the
 paper's model.
@@ -17,6 +19,7 @@ from dataclasses import dataclass
 
 from ..cartridge.closures import STAND_FIT
 from ..cartridge.transient import TransientCartridge
+from ..cfd.yaw import in_yaw
 from ..mechanics import body
 from ..mechanics.lateral import Alignment
 from ..mechanics.resistance import TestedWheel
@@ -46,8 +49,9 @@ def simulate(car=paper.CAR_A, chassis=Chassis(), shape=body.Shape(), grip=(0.36,
     layers.append(("Wheels that slip and lift", body.race(car, gas, straight=True, **whole).finish_time))
     whole |= dict(front=wheels, rear=wheels)
     layers.append(("Bearings and wheel windage", body.race(car, gas, straight=True, **whole).finish_time))
-    run = body.race(car, gas, alignment=alignment, **whole)
-    layers.append(("Weave against the tether line", run.finish_time))
+    layers.append(("Weave against the tether line", body.race(car, gas, alignment=alignment, **whole).finish_time))
+    run = body.race(car, gas, alignment=alignment, **whole | dict(shape=in_yaw(shape)))
+    layers.append(("The air on the weaving car", run.finish_time))
     return Full(layers, run, gas)
 
 

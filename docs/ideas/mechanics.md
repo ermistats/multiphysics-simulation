@@ -14,7 +14,7 @@ Question: is a point mass with one constant resistance good enough? Answer: for 
 | `resistance.py` | Plain bush, ball bearing (Palmgren), a published wheel spin-down, windage, contact hysteresis, toe scrub, joints in the track, a measured c0 + c1 v + c2 v^2 |
 | `tether.py` | Taut line on two guides with play: pull, friction, sag, weight lifted off the track |
 | `lateral.py` | Drift, yaw and weave of the guided car, with the friction shared between spin-up and steering |
-| `body.py` | The whole car in space, all motions and contacts together (see below) |
+| `body.py` | The whole car in space, all motions and contacts together, with the air of a yawed car (see below) |
 | `bench.py` | Turns coast times into forces with their errors; what any test resolves |
 | `study.py` | The tables below: `PYTHONPATH=src .venv/bin/python -m sim4stem.mechanics.study` (about 2 min; or name `ranking`, `launch`, `force`, `bench`) |
 
@@ -63,7 +63,7 @@ A rear axle that slides or floats has no sideways grip, while the front one is o
 * It hardly depends on how crooked the car is: the three assumed misalignments differ by 1 ms. It depends on grip and guide friction.
 * If the wheels never slid or unloaded it would be 7 / 6 ms. Lowering the thrust line from 35 to 30 mm cuts it to 13 / 8 ms.
 * Skid and weave together over grip 0.2 / 0.3 / 0.4: -5 / +16 / +33 ms (website: -11 / +6 / +22). Dust on wheels or track could make a large part of the 20-50 ms between runs. This is a hypothesis.
-* **Not validated.** Left out: the aerodynamic yaw moment (by a rough estimate 10-15 % of the line's), the drag added by yaw, sideways friction in the guides. The chassis numbers are assumed. A published portfolio reports a race model of its own where guide friction 0.15 -> 0.5 costs 36 ms; here it costs 30 / 18 ms. That is another model, not a measurement.
+* **Not validated.** Left out of `lateral.py`: the air on a yawed car (it is in `body.py`, below) and sideways friction in the guides. The chassis numbers are assumed. A published portfolio reports a race model of its own where guide friction 0.15 -> 0.5 costs 36 ms; here it costs 30 / 18 ms. That is another model, not a measurement.
 
 ### The website's 0.50 N
 
@@ -95,6 +95,16 @@ At thrust scale 1.1 the 10.6 cm2 cars need only 0.12 and 0.09 N. So 0.50 N looks
 | Wheel grip 0.15 / 0.5 | +5 to +9 / +53 to +56 | +2 to +6 / +38 |
 | Without the shift of load between left and right (wheels 400 mm apart) | +19 | +10 |
 | Without the wheels' gyroscopic effect | +30 | +14 |
+
+**With the air of a yawed car** (27 December, computed in the wind tunnel on the generated test car and borrowed for cars A and B: `cfd/yaw.py`, [cfd.md](cfd.md)). It pushes to the side that the nose is on, turns the nose further, resists the turning and adds drag:
+
+| ms, mean of 12 crooked starts, thrust fitted to the stand | Car A | Car B |
+|---|---:|---:|
+| Side force / yaw moment / extra drag, each alone | +1.1 / +4.1 / +0.9 | +0.8 / +3.5 / +0.6 |
+| Resistance to turning alone | -3.0 | -3.2 |
+| All together | +1.9 | +1.1 |
+
+The moment widens the swing by 12 %, the resistance to turning takes it back. `Shape` had no place for that resistance, and without it the air would seem to cost car A 6.8 ms. It has one now (`yaw_damping_cm4`), and the moment belongs to a stated point (`yaw_about_mm`) instead of a centre of mass that moves.
 
 The rear wheels bounce twice before they settle. Without a line, a car that starts 0.01 deg crooked turns right round: the guides are what keeps it going forward.
 
@@ -136,7 +146,7 @@ Guide friction +-0.04, wheel grip +-0.02 and bearing loss +-70 % also cost 5 ms 
 
 Costs in ms are for car A, from the runs above unless stated.
 
-1. **Yaw aerodynamics in the weave.** Add Y = q S C_Yb psi and N = q S l C_nb psi, and CdA(psi), to `lateral.py`. *Why:* the largest and least certain effect here, 5-55 ms; every 1 % of extra drag in yaw is 2.8 ms. *Needs:* CFD at 0, 2, 5 deg. *Check:* overhead video, yaw and sway against time. *Effort* M. *Risk:* side coefficients of small wheeled bodies are uncertain.
+1. ~~Yaw aerodynamics in the weave~~ **Done** in `body.py` (above): 1 to 2 ms, 5 at most, because its parts cancel. *Still to check:* overhead video, yaw and sway against time.
 2. **One estimator for thrust and resistance.** Least squares over coasts, finish speed and filmed races together, p = (thrust scale, c0, c1, c2, grip). *Why:* decides the paper-or-website question; the force error falls from +-0.13 N to a few mN once coasts are added. *Needs:* the tests above. *Check:* leave one race out. *Effort* M. *Risk:* cartridges scatter by several per cent, so each race needs its own thrust scale.
 3. **Coast-down tool for teams.** Marks and times in, forces and race-time error out. `fit_coast` and `Measured` exist; a command and a one-page protocol are missing. *Why:* replaces the incline proxy, which misses +7 to +31 ms of bearing loss. *Check:* synthetic data (done), then a car with added weights. *Effort* S. *Risk:* the line and the 4 m/s launch must be repeatable.
 4. **Chassis from the 3D model.** Feed the centre of mass, wheelbase and chamber angle of `geometry/car.py` into `Chassis`, and map the lift-off thrust T* = m g b / (h_T' - h' m / (m + m_rot)). *Why:* 5 mm of thrust height is worth 5 ms (paper) or 15 ms (website). *Check:* side video. *Effort* S. *Risk:* the CAD density.
