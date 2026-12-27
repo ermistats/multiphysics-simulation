@@ -9,7 +9,7 @@ wheels, wheelbase, thrust line, tracks, line guides. The rest is not in a drawin
                 the 48.0 g (0.53). ASSUMED; they set the balance and the wheels' inertia, 2.75 g cm2, which is
                 inside the 2.6 to 2.9 of the paper's seven cars
     drag        COMPUTED, 16.65 cm2: the fine wind tunnel with 0.5 mm cells in quiet air. EARLY: its
-                accuracy on a car-like body is not known yet, because that check has to be repeated (docs/ROADMAP.md)
+                joins between fine and coarse cells push on turbulent air and are being repaired (docs/ROADMAP.md)
     friction    2.25 %, BORROWED from a tilt test of another car of the class
 
 So a time computed with it is a forecast with stated assumptions. Weigh the car and one wheel of each kind,
