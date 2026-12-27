@@ -763,7 +763,7 @@ CARTRIDGES = {
 }
 
 # d_eff and tau_open: least-squares fit of the default model (homogeneous outlet, adiabatic,
-# T0 = 20 C assumed) to the mean of the 4 measured Hydron 8 g stand curves
+# T0 = 20 C assumed) to the mean of the 4 measured a 2022 World Finals portfolio 8 g stand curves
 # (research fit, variant A: RMS 0.24 N; see docs/THRUST-MODEL.md).  The same fit gives eta = 1.25; eta is
 # left at 1.0 here (pure physics) and is the first thing to calibrate against race data.
 DEFAULTS = {
@@ -776,7 +776,7 @@ DEFAULTS = {
     'outlet': 'homogeneous',
 }
 STAND_FIT_8G = {'d_eff': 1.311e-3, 'tau_open': 0.0178, 'eta': 1.251, 'T0_C': 20.0,
-                'rms_N': 0.24, 'source': 'Hydron 8 g stand curves (4 trials), see docs/THRUST-MODEL.md'}
+                'rms_N': 0.24, 'source': 'a 2022 World Finals portfolio 8 g stand curves (4 trials), see docs/THRUST-MODEL.md'}
 
 
 def _p(name, value):

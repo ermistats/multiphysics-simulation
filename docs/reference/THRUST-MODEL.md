@@ -36,7 +36,7 @@ With adiabatic contents the state depends only on s = ∫A dt, so the hole size,
 | CO2 fill | 4 g | [M] organiser |
 | Filled cartridge | 26.34 g (shell 22.34 g) | [M] organiser; shell [D] |
 | Internal volume | 10.4 mL | **[A]**. 8 g shells measure 10.25–10.57 mL by water fill [M]; the 4 g shell (same 22 g steel body as an 8 g) is assumed equal. ±1 mL changes impulse by about ±3 % |
-| Effective hole d_eff | 1.311 mm | [A] fitted to measured 8 g stand curves (Hydron, 4 trials) |
+| Effective hole d_eff | 1.311 mm | [A] fitted to measured 8 g stand curves (a 2022 World Finals portfolio, 4 trials) |
 | Opening time τ_open | 17.8 ms | [A] same fit |
 | Efficiency η | **0.95300** | Fitted to the seven 2025 Greek team median times, cartridges assumed at 20 °C (`scripts/calibrate-primary.py`) |
 | Firing delay | 0 | Unknown (estimate 5–20 ms); absorbed by η until measured |
@@ -64,7 +64,7 @@ At 20 °C and η = 1 the 4 g cartridge gives a peak of 6.90 N at 42 ms and deliv
 
 **Liquid-full above about 20.4 °C.** At 769 kg/m³ the liquid fills the whole cartridge from 20.4 °C (19.3–21.5 °C across the measured volumes). Below that both cartridges start at CO2's vapour pressure (57 bar at 20 °C). Above it the 8 g starts as compressed liquid, at 99 bar at 30 °C and 121 bar at 35 °C; the model's short compressed-liquid phase (the first 10–20 ms, Leung's subcooled-liquid forms) is not validated by any measurement, but the impulse grows only slowly through it (1.780 N·s at 30 °C, 1.802 N·s at 35 °C). The table is 0.25 °C apart across 19–22 °C; elsewhere, between 1 °C steps, the impulse is within 0.1 % of the physics, and above 31 °C single milliseconds of the early transient can be off by up to 1 N with no measurable effect on race times.
 
-**Why the same η.** η = 0.953 absorbs whatever the race loses against the model: tether and guide friction, the launch, track and timing, as well as the 4 g model's own unknowns (its assumed volume). The first group is the same for an 8 g car on the same track; the second is not, and no Greek race has been run with 8 g cartridges. The 8 g stand curves alone fit η ≈ 1.25 on a test fixture. A weak cross-check: a World-Finals-like car (50 g without cartridge, CdA 8 cm², Crr 0.01) runs 1.174 s with η = 0.953; Hydron's 50 g test cars ran 1.18 s. Treat η for 8 g as uncertain by at least ±10 % until 8 g race times exist: on the default car that is 0.982 s at −10 % and 0.830 s at +10 % (0.899 s as installed; 0.863 s at η = 1, 0.720 s at the stand value 1.25). Every 8 g result carries the warning `cartridge_extrapolation` and its model block lists these assumptions (`model.thrust_model.assumptions`).
+**Why the same η.** η = 0.953 absorbs whatever the race loses against the model: tether and guide friction, the launch, track and timing, as well as the 4 g model's own unknowns (its assumed volume). The first group is the same for an 8 g car on the same track; the second is not, and no Greek race has been run with 8 g cartridges. The 8 g stand curves alone fit η ≈ 1.25 on a test fixture. A weak cross-check: a World-Finals-like car (50 g without cartridge, CdA 8 cm², Crr 0.01) runs 1.174 s with η = 0.953; the 2022 portfolio's 50 g test cars ran 1.18 s. Treat η for 8 g as uncertain by at least ±10 % until 8 g race times exist: on the default car that is 0.982 s at −10 % and 0.830 s at +10 % (0.899 s as installed; 0.863 s at η = 1, 0.720 s at the stand value 1.25). Every 8 g result carries the warning `cartridge_extrapolation` and its model block lists these assumptions (`model.thrust_model.assumptions`).
 
 **Results, default car** (25 g without cartridge, CdA 12 cm², Crr 0.02, 20 °C, η = 0.953):
 
@@ -83,9 +83,9 @@ A 30 g car: 1.444 s against 0.960 s. With 10 °C cartridges: 1.491 s against 0.9
 
 ## Checks against measurements
 
-* **8 g stand curves** (Hydron World Finals portfolio, 4 trials at 1 ms; mean 2.13 N·s): with only d_eff and τ fitted, the model reproduces the timing and shape (peak at 54 ms vs 55–65 ms measured; empty at about 0.5 s). Its amplitude is 17–19 % low at η = 1; η = 1.25 matches with RMS 0.24 N. WhiteBox/Pitsco reports about 2.10 N·s for an 8 g cartridge, consistent in impulse.
+* **8 g stand curves** (a World Finals team's portfolio, 2022, 4 trials at 1 ms; mean 2.13 N·s): with only d_eff and τ fitted, the model reproduces the timing and shape (peak at 54 ms vs 55–65 ms measured; empty at about 0.5 s). Its amplitude is 17–19 % low at η = 1; η = 1.25 matches with RMS 0.24 N. WhiteBox/Pitsco reports about 2.10 N·s for an 8 g cartridge, consistent in impulse.
 * **Greek race data** (7 team medians): η = 1 with nothing fitted gives RMSE 0.084 s; fitting η gives **η = 0.953, RMSE 0.0550 s**, marginally worse than the previous synthetic curve (0.0541 s; leave-one-team-out 0.0644 vs 0.0634 s). Finish times alone cannot tell the two curve shapes apart, and cannot separate η from d_eff (over 1.0–2.0 mm the RMSE moves only between 0.053 and 0.058 s).
-* **8 g World-Finals-class sanity check:** a 50 g car gives 1.10–1.15 s at η = 1; Hydron's 50 g test cars ran 1.18 s.
+* **8 g World-Finals-class sanity check:** a 50 g car gives 1.10–1.15 s at η = 1; the 2022 portfolio's 50 g test cars ran 1.18 s.
 
 The stand reads about 31 % more impulse than races imply (η ≈ 1.25 vs 0.95). Fixture confinement, the tether, pitch and thrust misalignment are possible reasons; the data do not say which.
 
@@ -104,7 +104,7 @@ The stand reads about 31 % more impulse than races imply (η ≈ 1.25 vs 0.95). 
 * Span, R. & Wagner, W. (1996). *J. Phys. Chem. Ref. Data* 25, 1509. doi:10.1063/1.555991. Coefficients as distributed in CoolProp.
 * NIST Chemistry WebBook, CO2 fluid data (SRD 69).
 * Leung, J. C. (1986), *AIChE J.* 32(10):1743; API Standard 520 Part I, Annex C (omega method).
-* Hydron (Australia) engineering portfolio, canister force chart: https://offthetrack.net/img/t41_hydron_australia_engineering_compressed.pdf
+* Engineering portfolio of a 2022 World Finals team, canister force chart (link kept in private notes)
 * WhiteBox Learning, "Cartridge Force" (Pitsco 8 g), archived 2020.
 * Australian Technical Regulations 2025 (charged cylinder 29 ± 0.5 g); UK Professional Class regulations 2016–17.
 * Organiser, October 2026: the 8 g option, «αμπούλα με 8 g αερίου (συνολικό βάρος 29,2 g)».

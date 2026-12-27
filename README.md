@@ -6,7 +6,7 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 ## What it computes
 
-**The air round a real car.** The car comes straight from its CAD file: 17 parts, wheels rolling on a moving road, 20 m/s. The air is solved on the GPU with a lattice Boltzmann method and drawn in Blender. The cells are 0.25 mm on the wings, the line guides and the sharp edges and 0.5 mm on the rest of the surface. The drag area is 16.5 cm², more than half of it from the wheels. How far to trust that number is in [docs/ideas/cfd-sparse.md](docs/ideas/cfd-sparse.md).
+**The air round a real car.** The car comes straight from its CAD file: 17 parts, wheels rolling on a moving road, 20 m/s. The air is solved on the GPU with a lattice Boltzmann method and drawn in Blender. The cells are 0.25 mm on the wings, the line guides and the sharp edges and 0.5 mm on the rest of the surface. The drag area is 16.5 cm², more than half of it from the wheels. It is the best number we have and not a settled one: this flight missed its own check, the momentum that the air loses, by 6 %, and a better flight is on its way ([ROADMAP](docs/ROADMAP.md), [cfd-sparse.md](docs/ideas/cfd-sparse.md)).
 
 [![The wake in slow motion](docs/images/car-film.gif)](docs/images/car-film.mp4)
 
@@ -29,7 +29,11 @@ The vortices go on behind the car. They stop in the picture where the cells beco
 
 ![Thrust, pressure, temperature and gas left](docs/images/cartridge.png)
 
-**The race, and why it takes as long as it does.** 20 m in **1.040 s** with the paper's model, for a car that weighs 51.0 g with wheels of 1.5 g. The shape is from the CAD file and the drag, 16.54 cm², from the wind tunnel above; the car and a wheel were weighed; the friction is borrowed and the balance assumed until they are measured (`models/car.py`). At the 48.0 g that the rules allow the same car would need 1.012 s. Not included: the cartridge's jet adds to the drag, about 6 ms by published tests on another shape ([air-forces.md](docs/ideas/air-forces.md)).
+**The race, and why it takes as long as it does.** 20 m in **1.040 s** with the paper's model, for a car that weighs 51 g with wheels of 1.5 g.
+
+**Expect a slower car on the track.** Real cars of this class are slower than our model says. At the 21 °C of the World Finals it gives our car 1.011 s; the car that won the fastest-car award there needed 1.073 s in a normal run (median of 8, published by an unofficial site). Which part is wrong is the open question, and the push of the cartridge is the first suspect. No number was changed to hide it: [evidence.md](docs/ideas/evidence.md) compares ours with everything published that we could open, and [ROADMAP.md](docs/ROADMAP.md) says which measurement would settle it.
+
+**What goes in.** The shape is from the CAD file and the drag, 16.54 cm², from the wind tunnel above; its owner weighed the car, to the nearest gram, and a wheel; the friction is borrowed and the balance assumed until they are measured (`models/car.py`). At the 48.0 g that the rules allow the same car would need 1.012 s. Not included: the cartridge's jet adds to the drag, 1 to 10 ms by published tests on another shape ([air-forces.md](docs/ideas/air-forces.md)).
 
 | | |
 |---|---|
@@ -67,7 +71,7 @@ Then open `http://localhost:8000` in Chrome, Edge or Safari; it needs WebGPU. `h
 
 ![Races allow a band of drag and friction, coasts pick one point on it](docs/images/track-fit.png)
 
-Draw the pictures again with `sim4stem pictures`. What comes next, and why, is in [docs/ROADMAP.md](docs/ROADMAP.md).
+`sim4stem pictures` draws the six charts of the cartridge and the race again. The pictures of the air need the files of a flight and Blender (`python -m sim4stem.figures.blender`), and the last chart is drawn by `sim4stem track --picture`. What comes next, and why, is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What is inside
 
@@ -83,7 +87,7 @@ Draw the pictures again with `sim4stem pictures`. What comes next, and why, is i
 | `mechanics/` | The planar car and the weave on their own, which check it; bearings, track joints, bench tests |
 | `geometry/` | A Blender, STL or OBJ file in, at its true size: volumes, balance, wheel inertia, frontal area, cartridge chamber and checks against the 2026 regulations; two versions compared; the lightest body the rules leave possible |
 | `analysis/` | Why a time is what it is, why one car beats another, exact sensitivities, and the best changes for a given effort |
-| `cfd/sparse.py`, `cfd/surface.py` | The fine wind tunnel: a 3D lattice Boltzmann method on the GPU (Metal) with cells only where they are needed, up to six sizes at once, and walls cut at their true place from the CAD file. Every run checks its drag against the momentum that the air loses |
+| `cfd/sparse.py`, `cfd/surface.py` | The fine wind tunnel: a 3D lattice Boltzmann method on the GPU (Metal) with cells only where they are needed, up to six sizes at once, and walls cut at their true place from the CAD file. Runs in 32-bit storage check their drag against the momentum that the air loses; the shape search and the car-like body fly in 16-bit and cannot |
 | `cfd/` | The first wind tunnel, on plain and nested grids, which checks the new one; the side force on a car that points off its path; what the cartridge's jet adds to the drag |
 | `web/` (outside the package) | The wind tunnel as a page: the same scheme in WebGPU, on one uniform grid. `web/export.py` packs your car and writes the reference run |
 | `figures/` | The charts above, and in `figures/blender/` the scenes for the pictures of the air |
@@ -106,12 +110,14 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 .venv/bin/python -m sim4stem race --mass 50 --drag 0.404
 ```
 
+Each command below starts with `.venv/bin/python -m`, as above, or with `.venv/bin/`.
+
 | Command | Answers |
 |---|---|
 | `sim4stem race` | How fast is this car? Whatever is not given is taken from our car |
 | `sim4stem explain` | Where does its time go, and what is each input worth? |
 | `sim4stem compare --with drag=0.8 --with mass=48` | Why is the changed car faster or slower? |
-| `sim4stem mesh car.blend --density body=0.19 --weighed wheel=1.75` | What does the 3D model say? |
+| `sim4stem mesh car.blend --density body=0.16 --density wheel=0.603 --density '*=0.742'` | What does the 3D model say? These densities make our car 51.0 g with wheels of 1.5 g. If a wheel is drawn as several bodies, as ours are, `--weighed wheel=1.5` would give 1.5 g to each of them |
 | `sim4stem versions old.stl new.stl --density body=0.19 --density '*=1' --drag 0.404 --incline 2.25` | What did a redesign move, and what is each move worth? |
 | `sim4stem lightest` | How light may the body get, and which grams should go first? Without a file it answers for our car: pockets that a cutter can reach, what each is worth and what it does to the balance |
 | `sim4stem search --shapes 40 --repeats 3 --prove 2` | Which small changes of the car's own surface make it faster? Bends the CAD file, flies each shape, learns and goes on where it stopped ([shape-search.md](docs/ideas/shape-search.md)) |
@@ -130,6 +136,7 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 ## Checked against
 
 * **The manuscript (draft v6).** Written from its equations alone, the code returns the results printed in it for both of its example cars: finish times, peak and finish speeds, thrust, drag and the liquid run-out point (`tests/test_paper_model.py`).
+* **What others have measured.** [docs/ideas/evidence.md](docs/ideas/evidence.md) sets our numbers beside every published one that we could open and says where they disagree. The largest gap: real cars are slower.
 * **The website.** Both calibrated models return the website's own pinned times (`tests/test_site_models.py`).
 
 ## Rules of this repository
