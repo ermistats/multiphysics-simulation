@@ -10,11 +10,13 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 | | |
 |---|---|
-| ![Where the air pushes and pulls](docs/images/car-pressure.png) | ![Friction on the surface](docs/images/car-friction.png) |
-| ![Vortices](docs/images/car-vortices.png) | ![The wake](docs/images/car-wake.png) |
-| ![Under the front wing](docs/images/car-front-wing.png) | ![Under the floor](docs/images/car-under-floor.png) |
+| ![Where the air pushes and pulls](docs/images/car-pressure.png) | ![Vortices](docs/images/car-vortices.png) |
 
 ![Cuts through the wake](docs/images/car-cuts.png)
+
+![Which way the air runs along the surface](docs/images/car-friction.png)
+
+The last picture shows the direction of the air on the surface. The brightness of this draft reads too high, so take no friction values from it.
 
 **The cartridge.** CO2 that boils, cools and freezes while it leaves through a 1 mm hole, with heat from the steel shell.
 
@@ -72,7 +74,7 @@ Draw the pictures again with `sim4stem pictures`. What comes next, and why, is i
 | `analysis/` | Why a time is what it is, why one car beats another, exact sensitivities, and the best changes for a given effort |
 | `cfd/` | A 3D lattice Boltzmann wind tunnel on the GPU (Metal), with moving and spinning walls, fine grids nested round the car, a car that points off its path and a jet behind it |
 | `web/` (outside the package) | The wind tunnel as a page: the same scheme in WebGPU, on one uniform grid. `web/export.py` packs your car and writes the reference run |
-| `figures/` | The charts above, and in `figures/blender/` the pictures of the air |
+| `figures/` | The charts above. The Blender scenes for the pictures of the air follow with the fine wind tunnel |
 | `models/car.py` | Our car: what its CAD file gives, and what is still assumed |
 | `models/full.py` | Every layer in one coupled race |
 | `models/paper.py` | The manuscript's model. Nothing is fitted to race times |
