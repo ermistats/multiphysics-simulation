@@ -42,11 +42,13 @@ PUBLISHED = {"choked": 0.06, "subsonic": 0.165}
 BASE_CM2 = 26 * 26e-2                                   # the flat back of the test car round the cartridge
 RANGE_CM = tuple(c * BASE_CM2 ** 0.5 for c in PUBLISHED.values())
 
-# {(cells near the car in mm, width of the jet in mm): ((C, CdA added by the jet, its error), ...)}, all in cm2
-ADDED = {(2, 12): ((63, 2.00, 0.16), (208, 3.74, 0.16), (632, 6.59, 0.37)),
-         (2, 16): ((237, 7.39, 0.27),),
-         (1, 12): ((191, 4.05, 0.27),),
-         (1, 8): ((211, 5.03, 0.29),)}
+# {(cells near the car in mm, width of the jet in mm): ((C, CdA added by the jet, its error), ...)}, all in cm2.
+# C = 208 is averaged over 36 car lengths. Repeats of the short runs, 5 to 14 lengths, differ by up to 0.6, so those
+# with 5 carry 0.5 and not the smaller error of their own time average.
+ADDED = {(2, 12): ((63, 2.00, 0.25), (208, 3.45, 0.10), (632, 6.59, 0.50)),
+         (2, 16): ((237, 7.39, 0.50),),
+         (1, 12): ((191, 4.05, 0.50),),
+         (1, 8): ((211, 5.03, 0.50),)}
 
 
 def matched_width(flow, thrust, density=1.22):

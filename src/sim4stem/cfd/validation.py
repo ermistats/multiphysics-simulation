@@ -283,13 +283,14 @@ def plate(cells, area_ratio=69.5, coarsen=2, box=1.0, lattice_speed=0.04):
     return (r.drag_area + r.end_area) / r.thrust_area, r.drag_area_error / r.thrust_area
 
 
-def jet_car(cell, area_cm2, width_mm, lattice_speed, coarsen=2, lengths=8, warm_up=3, **settings):
+def jet_car(cell, area_cm2, width_mm, lattice_speed, coarsen=2, lengths=24, warm_up=4, **settings):
     """The test car blowing at C = `area_cm2` (cfd/jet.py): (tunnel, reading, CdA in cm2 with the cartridge's end counted as wall).
 
     Three things that a run without a jet does not need. The tunnel is wider, for the air that the jet draws in.
     The end is counted at the pressure of the body's rear face, because the wall beside the nozzle feels the
     lattice's thick jet edge. And drag moves with the lattice speed, 13 % from 0.1 to 0.01 on 2 mm cells, so
-    compare only runs with the same one.
+    compare only runs with the same one. Average over 20 lengths or more: starting after 3 instead of 4 and
+    keeping 5 read the drag without a jet 0.6 cm2 too high.
     """
     geometry = analyse(testcar.build().mesh, unit="m")
     voxels, wheels = geometry.flow_grid(cell / coarsen)

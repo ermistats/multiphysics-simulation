@@ -177,12 +177,14 @@ In the simulation the push on the nozzle's cells is T once more. It is kept apar
 
 | Test car, computed | C, cm² | CdA added, cm² | k, cm |
 |---|---:|---:|---:|
-| 2 mm cells, 12 mm jet | 63 / 208 / 632 | 2.0 / 3.7 / 6.6 (± 0.2 / 0.2 / 0.4) | 0.26 ± 0.01 |
-| 1 mm cells, 12 mm jet | 191 | 4.1 ± 0.3 | 0.29 ± 0.02 |
-| 1 mm cells, 8 mm jet | 211 | 5.0 ± 0.3 | 0.35 ± 0.02 |
-| 2 mm cells, 16 mm jet | 237 | 7.4 ± 0.3 | 0.48 ± 0.02 |
+| 2 mm cells, 12 mm jet | 63 / 208 / 632 | 2.0 / 3.45 / 6.6 (± 0.25 / 0.1 / 0.5) | 0.24 ± 0.01 |
+| 1 mm cells, 12 mm jet | 191 | 4.1 ± 0.5 | 0.29 ± 0.04 |
+| 1 mm cells, 8 mm jet | 211 | 5.0 ± 0.5 | 0.35 ± 0.03 |
+| 2 mm cells, 16 mm jet | 237 | 7.4 ± 0.5 | 0.48 ± 0.03 |
 
-**The answer depends on the choice of jet more than on the physics.** Four jets with the same push differ by a factor of 1.9, in no order of width, and the grid is worth 13 %. The edge of a jet is a cell or two thick on the lattice and pulls at the cartridge beside it, which is why the 16 mm jet, one cell from the cartridge's rim, reads most. A quarter of the added drag at 1 mm is on the wheels, mostly the rear ones, and the rest on the body.
+Only the point at C = 208 is a long average, 36 car lengths. Before that, three short repeats of it had read 2.9, 3.0 and 3.7: the averages began before the flow had settled, and one stored the flow in 16 bits, which shifts drag by more than 1 cm² at so low a lattice speed. The other points are still short runs, and their ± is the spread of such repeats.
+
+**The answer depends on the choice of jet more than on the physics.** Four jets with the same push differ by a factor of 2, in no order of width. The grid seems to be worth about 20 %, but the short runs are not good enough to say. The edge of a jet is a cell or two thick on the lattice and pulls at the cartridge beside it, which is why the 16 mm jet, one cell from the cartridge's rim, reads most. A quarter of the added drag at 1 mm is on the wheels, mostly the rear ones, and the rest on the body.
 
 **Checked against published bodies**
 
@@ -206,7 +208,7 @@ In the simulation the push on the nozzle's cells is T once more. It is kept apar
 | k from | k, cm | Car A, ms | Car B, ms |
 |---|---:|---:|---:|
 | Craven, choked jet, scaled with √(base area) | 0.16 | +8 | +7 |
-| This solver, jets of 8 and 12 mm | 0.26-0.35 | +13 to +19 | +11 to +17 |
+| This solver, jets of 8 and 12 mm | 0.24-0.35 | +13 to +19 | +11 to +17 |
 | Craven, subsonic jet | 0.43 | +21 to +23 | +19 to +20 |
 
 - At C = 210 cm² the range is 2 to 6 cm² on top of the test car's 24.
