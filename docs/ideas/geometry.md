@@ -1,6 +1,6 @@
 # Geometry: from a car's 3D file to the engine
 
-27 December 2026. A number without a mark is computed from the mesh. Published and assumed numbers say so. Nothing here was measured on a real part.
+27 December 2026. A number without a mark is computed from the mesh. Published and assumed numbers say so. Only two weights come from the real car: 51.0 g without a cartridge and 1.5 g for each wheel, both weighed by its owner.
 
 ## What was built
 
@@ -21,8 +21,10 @@
 | `own.py` | Where your own car is found, and its analysis kept beside it |
 
 ```bash
-.venv/bin/python -m sim4stem mesh car.blend --density body=0.16 --density wheel=1 --density '*=0.527' --drag 0.404 --incline 2.25
+.venv/bin/python -m sim4stem mesh car.blend --density body=0.16 --density wheel=0.603 --density '*=0.742' --drag 0.404 --incline 2.25
 ```
+
+The densities make our car weigh 51.0 g and its four wheels 6.0 g. **Do not give `--weighed wheel=1.5` for a car like this one:** each of its wheels is drawn as two or three bodies, and the command gives the 1.5 g to every one of them. It says so in a note.
 
 **What the mesh cannot give.** Drag, friction, the cartridge and every mass or density. The command refuses to guess them; its report lists what is missing and how to measure it. An STL also has no unit: the unit is chosen from the car's length, and the report always says so.
 
@@ -47,45 +49,45 @@ A complete car for the World Finals class, from its CAD file: 17 parts, 5.3 mill
 - The wall round the chamber reads 2.995 mm where 3.0 is asked (T5.5). That is the accuracy of the triangles.
 - **The front wing reaches 41.4 mm ahead of plane A where 40 is allowed (T8.2),** in the middle of the car, 11 mm above the track. Look at this one before the car is made.
 
-The mass cannot be told from the file.
+The mass cannot be told from the file. On the scales the car has 51.0 g, and the rules ask for 48.0 at least (T3.6).
 
 ## What follows from the shape
 
-The file has no densities. These numbers use the assumed ones of `models/car.py` (body 0.16, wheels 1.0, everything else 0.527 g/cm³), which add up to the least mass that the rules allow, 48.0 g. Times are from the paper's model with 16.54 cm² of drag: 1.032 s.
+The file has no densities. `weigh` in `models/car.py` gives them: each wheel gets the one that makes it 1.5 g, the body block 0.16 g/cm³ (assumed), and everything else the one that makes up the 51.0 g (0.74). The weights are real; how they are spread between body and parts is assumed. Times are from the paper's model with 16.54 cm² of drag: 1.040 s.
 
 | | |
 |---|---:|
 | Body block | 131 cm³, 21.0 g |
-| Centre of mass without a cartridge | 80 mm behind the front axle, 20.6 mm high |
-| One front wheel, one rear wheel | 2.69 and 2.29 g, 3.02 and 2.48 g cm² |
-| Load at rest with a full cartridge, front and rear | 0.13 and 0.63 N |
-| Inertia in roll, pitch, yaw | 269, 2177, 2345 g cm² |
+| Centre of mass without a cartridge | 82 mm behind the front axle, 21.1 mm high |
+| One front wheel, one rear wheel | 1.50 and 1.50 g, 1.69 and 1.63 g cm² |
+| Load at rest with a full cartridge, front and rear | 0.13 and 0.66 N |
+| Inertia in roll, pitch, yaw | 259, 2463, 2612 g cm² |
 
-1. **The rear wheels stay down at launch, but not by much.** The thrust passes above the centre of mass and turns the nose down. At the paper's peak of 5.21 N the rear axle keeps 0.30 N, at the website's peak of 8.72 N only 0.07 N. It would lift at 9.7 N. (Full cartridge, before there is any air drag; what happens later is in [mechanics.md](mechanics.md).)
-2. **The angle of the chamber decides it.** The rules allow -3 to +3 degrees (T5.4). With the opening one degree lower the rear wheels lift at 7.5 N, less than the website's peak; three degrees lower, at 5.2 N. One degree higher they hold to 13.7 N, for 0.015 % less forward thrust. In the file the chamber is level.
+1. **The rear wheels stay down at launch, but not by much.** The thrust passes above the centre of mass and turns the nose down. At the paper's peak of 5.21 N the rear axle keeps 0.33 N, at the website's peak of 8.72 N only 0.11 N. It would lift at 10.5 N. (Full cartridge, before there is any air drag; what happens later is in [mechanics.md](mechanics.md).)
+2. **The angle of the chamber decides it.** The rules allow -3 to +3 degrees (T5.4). With the opening one degree lower the rear wheels lift at 8.0 N, less than the website's peak; three degrees lower, at 5.5 N. One degree higher they hold to 15.1 N, for 0.015 % less forward thrust. In the file the chamber is level.
 3. **The front axle is light:** a sixth of the car's weight. What that means at speed is in [mechanics.md](mechanics.md).
-4. **A wrong density of the wheels costs more than anything in the geometry.** 10 % is 5.0 ms. Weigh one wheel of each kind and give `--weighed wheel=...`: the shape then gives the inertia.
-5. **Facets cost inertia.** A wheel drawn with 24 flat facets loses 2.3 % of it, 1.1 ms of false speed; with 48 facets 0.3 ms. The report warns below 48. This car's wheels have 240.
+4. **The weight of the wheels matters more than their shape.** 10 % is 3.0 ms. Weigh one front and one rear wheel with their discs; the shape then gives the inertia. What the 1.5 g may mean is in [mechanics.md](mechanics.md).
+5. **Facets cost inertia.** A wheel drawn with 24 flat facets loses 2.3 % of it, 0.7 ms of false speed; with 48 facets 0.2 ms. The report warns below 48. This car's wheels have 240.
 6. **The body cannot be cut from its two sides alone.** With a 6.35 mm ball from left and right, 76 cm³ stay that must go. From left, right, top and bottom 0.2 g stay in the corners: 2 ms.
 
 ### What a change is worth
 
-9.24 ms per g of car mass; 9.18 ms per g of rotating mass (I / r²) on top; 0.91 ms per 1 % of drag; 3.9 ms per cm² of frontal area if the drag coefficient stays, which only a flow calculation can confirm.
+9.24 ms per g of car mass; 9.19 ms per g of rotating mass (I / r²) on top; 0.92 ms per 1 % of drag; 3.9 ms per cm² of frontal area if the drag coefficient stays, which only a flow calculation can confirm.
 
 | Every face 0.1 mm further in | Mass, g | Time, ms |
 |---|---:|---:|
-| Wheels | -2.01 | -32.4 |
+| Wheels | -1.23 | -19.8 |
 | Body block | -0.59 | -5.5 |
-| All other parts | -1.72 | -15.9 |
+| All other parts | -2.42 | -22.4 |
 
-**Read this with the rule in mind:** below 48.0 g the saved mass must go back as ballast. This car is taken to be at 48.0 g already, so a gram counts only when it leaves a wheel: moved from a rim into the body it still saves 9.2 ms.
+**Read this with the rule in mind:** the car is 3.0 g over the 48.0 g that the rules ask for. The first 3.0 g count wherever they come from, 28 ms in all. After that a saved gram must go back as ballast, and counts only when it leaves a wheel: moved from a rim into the body it still saves 9.2 ms.
 
 - **Paint.** The body has 337 cm² outside its chamber. Every 0.01 mm of paint weighs 0.40 g, 3.7 ms (paint of 1.2 g/cm³, assumed).
-- **Wheel balance.** A front wheel whose centre of mass is 0.05 mm off its axle pulls with 0.42 N at top speed. It carries only 0.06 N at rest, so it would hop. In the file the wheels are true to 0.001 mm; a printed and drilled wheel may not be. Effect on time unknown.
+- **Wheel balance.** A front wheel whose centre of mass is 0.05 mm off its axle pulls with 0.23 N at top speed. It carries only 0.07 N at rest, so it would hop. In the file the wheels are true to 0.001 mm; a printed and drilled wheel may not be. Effect on time unknown.
 
 ### The lightest body
 
-`sim4stem lightest` finds what the rules ask of the body: the wall round the chamber (11.6 cm³) and the virtual cargo (19.5 cm³), together 31 of 131 cm³ or 5.0 of 21.0 g. 15.6 g if today's outside also stays with a 3 mm skin (assumed). A gram of the body is worth 9.1 to 9.3 ms, depending on where it sits.
+`sim4stem lightest` finds what the rules ask of the body: the wall round the chamber (11.6 cm³) and the virtual cargo (19.5 cm³), together 31 of 131 cm³ or 5.0 of 21.0 g. 15.6 g if today's outside also stays with a 3 mm skin (assumed). The car needs only 3.0 g less, so the body does not stand in the way. A gram of it is worth 9.2 to 9.4 ms, depending on where it sits.
 
 **The command itself still refuses this car.** Its surface has some open edges, and the command wants a closed body. For the numbers above that check was set aside; filled with cells, the body's volume is within 1 % of the mesh's own. Strength is not checked. The halo's pocket is not counted.
 
@@ -113,9 +115,9 @@ The checks use a block on wheels from `tests/known_solids.py`, whose volumes and
 
 ## Ideas, ranked
 
-1. **Scales and mesh together.** Weighed parts give their densities, the whole car gives one more equation, the balance point on a knife edge another. Solve and show what is left over. *Why:* 5 ms per 10 % of wheel density, and it finds glue, paint and forgotten parts. *Needs:* a 0.01 g scale. *Effort* S; `--weighed` already covers single parts.
+1. **Scales and mesh together.** Weighed parts give their densities, the whole car gives one more equation, the balance point on a knife edge another. Solve and show what is left over. *Why:* the balance is still assumed, and it finds glue, paint and forgotten parts. *Needs:* a 0.01 g scale. `--weighed` should then mean a whole wheel, not each body of it. *Effort* S.
 2. **`lightest` for bodies with small holes.** Accept a surface whose cells agree with its volume, as here. *Effort* S.
-3. **Rear axle on video.** Film the rear wheels for the first 0.1 s with the opening two degrees low, where they lift at 6.1 N. The website's thrust would lift them, the paper's would not. *Risk:* the guides may hold the car down. *Effort* S.
+3. **Rear axle on video.** Film the rear wheels for the first 0.1 s with the opening two degrees low, where they lift at 6.5 N. The website's thrust would lift them, the paper's would not. *Risk:* the guides may hold the car down. *Effort* S.
 4. **Wall-thickness map.** For each face the largest ball that fits inside, coloured below a limit. It shows where a lighter part would break. *Check:* spheres, plates, wedges. *Effort* S.
 5. **Section areas and their kinks.** On this car the largest section is 13.9 cm² at 98 mm behind the front axle, and the steepest closing is at 189 mm, where the body ends round the cartridge. A cheap guide to where the air may let go, not a drag number. *Effort* S.
 6. **Wheels out of a united mesh.** Many exports are one body and are refused today. *Effort* M.

@@ -33,7 +33,7 @@ Friction is an unlikely source of 0.50 N. Everything we modelled on our car give
 |---|---|---|---|
 | 1 | Speed at the finish line, to ±0.1 m/s, with the time | Two light gates 1 m apart | High drag or high friction. Our car should cross the line at 21.8 m/s; with 40 cm² of drag it would be 15.6 |
 | 2 | Push an empty car to about 4 m/s and to 12 m/s and film the coast, five times each | Phone at 240 frames/s, a mark every metre | Drag and friction separately, good to 3-5 ms of race time |
-| 3 | Film a race from above, 12 to 18 m from the start, and one from the floor beside the track, 8 to 12 m from the start | Phone | Whether the car weaves: the model says up to 43 mm sideways, worth 3 to 25 ms. **Whether the front wheels stay down**: the wind tunnel finds 9.9 cm² of lift at the front, not validated; if about 70 % of it is real they come up at 23 to 24 m/s, after the thrust ends |
+| 3 | Film two races from above, 5 to 10 m and 12 to 18 m from the start, and one from the floor beside the track, 8 to 12 m from the start | Phone | Whether the car weaves: the model says up to about 50 mm sideways and the nose 3 degrees off, worth 15 to 21 ms. If the car does weave, straight axles and guides with little friction are worth more than lighter wheels. **Whether the front wheels stay down**: the wind tunnel finds 9.9 cm² of lift at the front, not validated; if about 70 % of it is real they come up at 23 to 24 m/s, after the thrust ends |
 | 4 | Weigh every cartridge before and after, and note its temperature | 0.01 g balance, thermometer | Most of the scatter between runs: 47 ms between two that differ by four standard uncertainties of the fill (0.48 g), 10 ms per °C |
 | 5 | One thrust curve of a race cartridge | Load cell at 500 Hz or more | The cartridge model: on another car, 114 ms of doubt fell to about 32 |
 
@@ -43,7 +43,7 @@ Tests 1 to 3 fit in one session. Before any of them: put the front and the rear 
 
 | | Work | Why | Size |
 |---|---|---|---|
-| 1 | ~~One body in 3D~~ **Done** (`mechanics/body.py`): forward motion, sway, bounce, roll, pitch, yaw and four wheels solved together | With every layer on, the weave costs our car 4 ms; with grippier wheels up to 25 | |
+| 1 | ~~One body in 3D~~ **Done** (`mechanics/body.py`): forward motion, sway, bounce, roll, pitch, yaw and four wheels solved together | With every layer on, the weave costs our car 15 to 21 ms, because its light wheels roll and steer from the start; with wheels of 2.5 g it would be 4 to 5 | |
 | 2 | ~~Fine cells only near the car~~ **Done** (`cfd/nested.py`): grids inside grids, each with half the cell and half the step | Spheres agree with published drag within 3 %, and a published 9.5 % gain of a hollow base comes out at 9.0 ± 1.5 %. The car-like body went from 67 to 19 % too high and still falls with every refinement, so an absolute drag is good to about 20 %. Next: finer grids on the nose and wheels alone | |
 | 3 | ~~From track data to forces~~ **Done** (`mechanics/track.py`, `sim4stem track`, [how to test](TRACK-TESTS.md)) | On made-up sessions it finds the drag area to about 0.5 cm² and friction to about 0.001 N, and its stated errors match its real ones | |
 | 4 | ~~Drag by part and along the car~~ **Done** | The rear wheels make 32 % of the drag, the front wheels 23 %, the front wing 11 %, the body and cartridge 10 %; 92 % of it is pressure. It arises in two steps, at the front wheels and from the rear wheels back | |

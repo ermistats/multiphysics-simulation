@@ -9,7 +9,7 @@ import math
 
 # input: (name, unit, refused below / above, noted below / above, what usually went wrong)
 LIMITS = {
-    "mass_g": ("Car mass", "g", 15, 300, 40, 72, "Is it in grams, and without the cartridge?"),
+    "mass_g": ("Car mass", "g", 15, 300, 48, 72, "Is it in grams, and without the cartridge? The rules ask for 48.0 g at least."),
     "drag_ref_n": ("Air drag", "N", 1e-3, 10, 0.15, 1.6, "It is the force at 20 m/s and 1.22 kg/m3, in newtons."),
     "incline_percent": ("Start grade", "%", 0, 60, 0, 10, "It is the slope at which the loaded car starts to roll, in percent."),
     "wheel_diameter_mm": ("Wheel diameter", "mm", 5, 100, 25, 36, "Is it the diameter and not the radius, in millimetres?"),

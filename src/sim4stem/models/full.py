@@ -62,7 +62,7 @@ def main(argv=None):
     for name, time in simulate().layers:
         print(f"{name:34s}{time:8.4f} s" + ("" if before is None else f"{1e3 * (time - before):+8.1f} ms"))
         before = time
-    print("Nothing here is fitted to a race time. Weight, grip, guide friction, balance and misalignment are assumed.")
+    print("Nothing here is fitted to a race time. Grip, guide friction, balance and misalignment are assumed.")
 
 
 if __name__ == "__main__":

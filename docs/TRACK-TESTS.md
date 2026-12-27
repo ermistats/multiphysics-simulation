@@ -29,9 +29,9 @@ No gates? Film the last metre from the side at 240 frames a second and use the f
 
 For every race write the time, the speed and the weight of the filled cartridge.
 
-## 3. From above, 1 minute
+## 3. From above, 2 minutes
 
-Hold the phone above the track, 12 to 18 m from the start, and film one race. Has the car moved sideways? The model says 25 to 43 mm there, less before that, with the nose never more than 2 degrees off. How far depends on how straight the wheels and the thrust are, which is assumed, so note the side and the size if you can. Yes or no is enough.
+Hold the phone above the track and film two races, one 5 to 10 m from the start and one 12 to 18 m. Does the car swing from side to side? The model says 25 to 50 mm, with the nose up to 3 degrees off. It swings that much because its wheels are light: they roll and steer from the start. How far depends on how straight the wheels and the thrust are, which is assumed, so note the side and the size if you can. Yes or no is enough.
 
 ## 4. The front wheels, 1 minute
 

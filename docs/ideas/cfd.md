@@ -121,7 +121,7 @@ That is the drag area of the paper's car A. Its shape is not here, so no wind tu
 
 ## Not worth doing
 
-- **Drag that changes with speed.** If the drag area followed v^-0.1 or v^-0.2, our car would change by 0.8 or 1.6 ms.
+- **Drag that changes with speed.** If the drag area followed v^-0.1 or v^-0.2, our car would change by 0.7 or 1.4 ms.
 - **Tuning a turbulence constant.** 0 and 0.1 differ by about 3 % on the sphere and the cube.
 - **More digits.** Storage is worth 1 %, the cells tens of per cent.
 
