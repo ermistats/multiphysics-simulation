@@ -52,9 +52,10 @@ def test_the_answer_does_not_rest_on_the_contact_springs(worlds):
 def test_energy_account_closes_while_the_car_weaves(worlds):
     w = worlds["paper"]
     crooked = Alignment(front_toe_deg=0.5, rear_toe_deg=-0.3, thrust_offset_mm=0.5)
-    ledger = dict(body.race(w.car, w.supply, alignment=crooked, front=study.TestedWheel(), rear=study.TestedWheel(), samples=8000).ledger)
+    windy = body.Shape(yaw_about_mm=75.0, side_area_cm2=60.0, side_height_mm=10.0, yaw_volume_cm3=350.0, yaw_damping_cm4=5400.0, turn_side_cm3=290.0, yaw_drag=2.0)
+    ledger = dict(body.race(w.car, w.supply, shape=windy, line=Line(), alignment=crooked, front=study.TestedWheel(), rear=study.TestedWheel(), samples=8000).ledger)
     work = ledger.pop("thrust")
-    assert work > 10 and ledger["slip"] > 0.1        # without a line the car turns round, so the push does less work and ledger["rolling"] > 0.05
+    assert work > 20 and ledger["slip"] > 0.1 and ledger["rolling"] > 0.05
     assert sum(ledger.values()) == pytest.approx(work, rel=2e-3)
 
 
@@ -145,3 +146,50 @@ def test_the_air_resists_turning():
     _, _, _, (_, _, jz) = car.balance(1e-12)
     assert d[11] == pytest.approx(-0.5 * 1.22 * speed ** 2 * 3000e-8 * rate / speed / jz, rel=1e-9)
     assert d[4] == pytest.approx(0, abs=1e-12)
+
+
+@pytest.mark.parametrize("station", (-20.0, 30.0, 75.0, 180.0))
+@pytest.mark.parametrize("about", (75.0, 120.0))
+def test_a_fin_feels_the_air_of_its_own_place_while_the_car_turns(station, about):
+    """All coefficients of a lone fin follow from its slope and place. Told about any point, the push must be the one at the fin.
+
+    Turning at the rate r, a fin l ahead of a point meets the air at psi - r l / v there, with the path of that point.
+    """
+    slope, speed, nose, rate = 40.0, 20.0, 0.02, 1.5                    # cm2 per radian; m/s; rad; rad/s, both to the left
+    ahead = 0.1 * (about - station)                                     # cm
+    shape = body.Shape(side_area_cm2=slope, yaw_volume_cm3=slope * ahead, yaw_damping_cm4=slope * ahead ** 2, turn_side_cm3=-slope * ahead, yaw_about_mm=about)
+    car = made(shape=shape)
+    car.gyro = False
+    state = np.zeros(17)
+    state[2], state[3], state[8], state[11], state[16] = 5.0, speed, nose, rate, 1e-12
+    mass, behind, _, (_, _, jz) = car.balance(1e-12)
+    d, lever = car.solve(0.0, state), behind - 1e-3 * station
+    push = 0.5 * 1.22 * speed ** 2 * 1e-4 * slope * (nose - lever * rate / speed)
+    assert mass * d[4] == pytest.approx(push, rel=2e-3)
+    assert jz * d[11] == pytest.approx(push * lever, abs=1e-4 * push)       # as if a tenth of a millimetre from its place
+
+
+def test_the_push_from_the_side_rolls_the_car_from_its_own_height():
+    """Lifted off the track: the drag keeps its height, the side force S gets its own, and the car rolls by S times the lever."""
+    level, low = (made(shape=body.Shape(side_area_cm2=60.0, side_height_mm=height)) for height in (None, 10.0))
+    state = np.zeros(17)
+    state[2], state[3], state[8], state[16] = 5.0, 20.0, 0.03, 1e-12
+    mass, _, height, (jx, _, _) = low.balance(1e-12)
+    push = 0.5 * 1.22 * 400 * 60e-4 * 0.03
+    for car, above in ((level, 25.0), (low, 10.0)):
+        d = car.solve(0.0, state)
+        assert mass * d[4] == pytest.approx(push, rel=1e-3)
+        assert jx * d[9] == pytest.approx(-push * math.cos(0.03) * (1e-3 * above - 0.014 - height), rel=1e-3)
+
+
+def test_the_cartridge_adds_its_inertia_as_a_body_of_its_own():
+    """Two bodies about their common centre, summed by hand, in roll, pitch and yaw."""
+    chassis = vehicle.Chassis(body_com_behind_mm=80.0, body_com_height_mm=21.0, cartridge_behind_mm=171.0, thrust_height_mm=34.0, body_gyration_mm=69.0)
+    car = body._Body(PLAIN, SimpleNamespace(gas_kg=8e-3, at=None), chassis, body.Shape(roll_gyration_mm=22.0, yaw_gyration_mm=71.0),
+                     study.GRIP, None, None, None, Alignment(), body.Contact(), 1.22, True, False)
+    own, tank = 50e-3, 30e-3
+    mass, behind, height, inertia = car.balance(8e-3)
+    x, z = (own * 80e-3 + tank * 171e-3) / mass, (own * 21e-3 + tank * 34e-3) / mass
+    assert (mass, behind, height) == pytest.approx((own + tank, x, z - 0.014))
+    dx, dz = own * (80e-3 - x) ** 2 + tank * (171e-3 - x) ** 2, own * (21e-3 - z) ** 2 + tank * (34e-3 - z) ** 2
+    assert inertia == pytest.approx((own * 22e-3 ** 2 + dz, own * 69e-3 ** 2 + dx + dz, own * 71e-3 ** 2 + dx))

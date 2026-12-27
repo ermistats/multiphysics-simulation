@@ -23,9 +23,12 @@ while it is slow against the car the drag it adds is the product of both speeds,
     D_jet = k sqrt(q T)      or      CdA(on) - CdA(off) = k sqrt(C),    C = T / q,  q = rho v^2 / 2
 
 with one length k. Published measurements on a cylinder with a jet in its flat base of area S follow it with
-k = c sqrt(S). A tail that narrows to the nozzle hardly feels the jet, so S is the flat base alone.
+k = c sqrt(S) while the jet is slower than sound. A choked jet follows it only roughly, and nobody has measured one near
+the cartridge's 50 bar. A tail that narrows to the nozzle hardly feels the jet, so S is the flat base alone.
 
-No jet has been flown on the real car. Its number is the published c on the base in its CAD file.
+No jet has been flown on the real car. What it costs is a RANGE, about 1 to 10 ms, and K_CM only a value inside it.
+
+    python -m sim4stem.cfd.jet
 """
 
 from dataclasses import dataclass
@@ -35,13 +38,18 @@ import numpy as np
 
 from ..dynamics import trajectory
 
-# c = k / sqrt(S), read off figure 7 of A. H. Craven's Note 60 (1957) and figure 5a of his Report 129 (1960), College of
-# Aeronautics: a 102 mm cylinder with a 19 mm air jet, S its base, T / (q S) from 10 to 60. A jet that is choked and
-# leaves with more than the air's pressure starts to mix further back and pulls three times less than the same push
-# at a lower speed. The cartridge's jet is choked, at 50 bar where his had up to 4.6.
-PUBLISHED = {"choked": 0.06, "subsonic": 0.165}
+# c = k / sqrt(S) of a 102 mm cylinder with a 19 mm air jet, S its base: A. H. Craven, College of Aeronautics, figure 7 of
+# Note 60 (1957) and figure 5a of Report 129 (1960), both read twice. A choked jet, which leaves with more than the air's
+# pressure, starts to mix further back and pulls less than a slower one with the same push. How much less, his two reports
+# do not agree on: 22 to 34 % in the first and three times in the second, where c also grows from 0.043 at T / (q S) = 13
+# to 0.070 at 65. His jets had up to about 5 (Note 60) and 6.7 times (Report 129) the air's pressure, the cartridge has 50.
+PUBLISHED = {"choked, Report 129": 0.06, "choked, Note 60": 0.125, "slower than sound": 0.165}
+AT_MOST_PRESSED = 0.025, 0.097                          # c at 5 to 6.7 times the air's pressure, the nearest that he came to 50
+FROM_BEHIND = 0.38                                      # estimated share of the pull that is left when the jet starts 14.5 mm
+#                                                         behind the base, not in it (the jet as a line of sinks)
 BASE_CM2 = 5.11                                         # tail() of the real car: its flat back, the cartridge's hole included
-K_CM = PUBLISHED["choked"] * BASE_CM2 ** 0.5            # the best single number, because the cartridge's hole is choked
+K_CM = PUBLISHED["choked, Report 129"] * BASE_CM2 ** 0.5        # inside the range and uncertain by a factor of two each way
+RANGE_CM = tuple(c * BASE_CM2 ** 0.5 for c in (FROM_BEHIND * AT_MOST_PRESSED[0], AT_MOST_PRESSED[1]))
 
 
 @dataclass(frozen=True)
@@ -98,3 +106,17 @@ def cost(car, cartridge, k_cm, air_density=1.22, **settings):
     plain = trajectory.race(car, cartridge, air_density=air_density, **settings)
     taken = Pulled(cartridge, plain, k_cm, air_density)
     return trajectory.race(car, taken, air_density=air_density, **settings).finish_time - plain.finish_time
+
+
+def main():
+    from ..models import car, paper
+    cartridge = paper.cartridge()
+    rows = {**{f"c = {c:.3f}, {name}": c for name, c in PUBLISHED.items()}, "least, c at the highest pressures and from behind": RANGE_CM[0] / BASE_CM2 ** 0.5,
+            "most, c at the highest pressures": RANGE_CM[1] / BASE_CM2 ** 0.5}
+    for name, c in rows.items():
+        print(f"{name:52s}{1e3 * cost(car.CAR, cartridge, c * BASE_CM2 ** 0.5):6.1f} ms")
+    print("None of this was measured near the cartridge's 50 bar.")
+
+
+if __name__ == "__main__":
+    main()

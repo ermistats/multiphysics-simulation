@@ -133,9 +133,20 @@ def test_the_air_resists_the_turning_to_both_sides_alike():
 
 
 def test_the_coefficients_reach_the_race():
-    shape = yaw.in_yaw(body.Shape(front_track_mm=50.0))
-    assert shape.front_track_mm == 50.0 and shape.yaw_about_mm == yaw.ABOUT_MM
-    assert min(shape.side_area_cm2, shape.yaw_volume_cm3, shape.yaw_damping_cm4, shape.yaw_drag) > 0
+    """Those of our flights at 0 and 3 degrees, the angles that the race reaches, and of the bent car, worked out by hand."""
+    shape, three = yaw.in_yaw(body.Shape(front_track_mm=50.0)), math.radians(3.0)
+    assert shape.front_track_mm == 50.0 and shape.yaw_about_mm == yaw.ABOUT_MM and shape.side_height_mm == yaw.SIDE_HEIGHT_MM
+    assert shape.side_area_cm2 == pytest.approx((3.15 + 0.06) / three) and shape.yaw_volume_cm3 == pytest.approx((19.3 - 1.0) / three)
+    assert shape.yaw_drag == pytest.approx((19.60 / 19.49 - 1) / three ** 2)
+    assert shape.turn_side_cm3 == pytest.approx(100 * (1.67 + 0.06) / 0.6)              # to the inside of the turn
+    assert shape.yaw_damping_cm4 == pytest.approx(100 * (31.4 + 1.0) / 0.6)             # against it
+
+
+def test_readings_that_miss_the_line_make_the_error_grow():
+    x, error = np.array([0.0, 1.0, 2.0]), np.full(3, 0.1)
+    on, off = (yaw._line(x, np.array([0.0, middle, 2.0]), error) for middle in (1.0, 2.0))
+    assert on[1] == pytest.approx(off[1]) and on[3] == pytest.approx(0.1 / math.sqrt(2))
+    assert off[3] == pytest.approx(on[3] * math.sqrt((4 / 36 + 16 / 36 + 4 / 36) / 0.01))      # misses of 1/3, 2/3 and 1/3 for one freedom
 
 
 @gpu

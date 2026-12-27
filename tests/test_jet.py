@@ -96,17 +96,17 @@ def test_the_tail_of_a_solid_with_known_faces():
 
 
 def test_the_jet_costs_the_car_time():
-    """The one number for the real car: the choked measurement on its flat back, some milliseconds and never a gain."""
+    """A range from the published measurements on the car's flat back: about 1 to 10 ms, never a gain, with K_CM inside it."""
     from sim4stem.models import car
-    assert jet.K_CM == pytest.approx(0.06 * 5.11 ** 0.5)
     quick = {"step": 5e-3, "rtol": 1e-7, "atol": 1e-9, "samples": 1200}
-    assert 1e3 * jet.cost(car.CAR, paper.cartridge(), jet.K_CM, **quick) == pytest.approx(5.8, abs=0.3)
+    least, inside, most = (1e3 * jet.cost(car.CAR, paper.cartridge(), k, **quick) for k in (jet.RANGE_CM[0], jet.K_CM, jet.RANGE_CM[1]))
+    assert (least, inside, most) == pytest.approx((0.93, 5.85, 9.5), abs=0.2)
 
 
 @gpu
 @pytest.mark.slow
 def test_base_drag_of_a_cylinder_with_a_jet_in_its_base():
-    """Craven (1957, 1960): 0.17 without a jet; with one of 7 q S, 0.63 if it is subsonic and 0.31 at most if it is choked."""
+    """Craven: 0.17 without a jet; with one of 7 q S, 0.63 if it is subsonic. A choked one: 0.31 at most by his report of 1960, 0.64 by that of 1957."""
     from sim4stem.cfd.validation import base_jet
     momentum, drag, _ = base_jet(32, 10.0, 0.0185)
     assert 5 < momentum < 8 and 0.30 < drag < 0.63

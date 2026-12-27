@@ -305,10 +305,13 @@ def race(car, cartridge, chassis=None, grip=None, front=None, rear=None, line=No
             if kind == "slides":
                 return mode.slips[axle] * (state[1] - state[2 + axle])
             if kind == "stands":
-                return eq.solve(time, state, mode).loads[1]
+                return eq.solve(time, state, mode).loads[axle]
             return state[4]                     # "flies"
         margin.terminal, margin.direction = True, -1
         return margin
+
+    def front_leaves():
+        raise ValueError(f"The front axle leaves the track at {t:.3f} s: this model only lets the rear axle rise. mechanics/body.py lets both.")
 
     def lift(contact):
         if grip is None:
@@ -320,7 +323,7 @@ def race(car, cartridge, chassis=None, grip=None, front=None, rear=None, line=No
         for _ in range(4):
             now = eq.solve(t + AHEAD, y, contact)
             if now.loads[0] < 0.0:
-                raise ValueError("The front axle leaves the track: this model only lets the rear axle rise.")
+                front_leaves()
             if chassis is not None and not contact.airborne and now.loads[1] < -EDGE:
                 contact = lift(contact)
                 continue
@@ -338,7 +341,7 @@ def race(car, cartridge, chassis=None, grip=None, front=None, rear=None, line=No
         if grip is not None:
             kinds += [("grips" if mode.rolls[k] else "slides", k) for k in (0, 1) if not (mode.airborne and k)]
         if chassis is not None:
-            kinds.append(("flies" if mode.airborne else "stands", 1))
+            kinds += [("stands", 0), ("flies" if mode.airborne else "stands", 1)]     # the front whatever its wheels do, and with no grip limit too
         solution = solve_ivp(rates, (t, 10.0), y, method="DOP853", events=[finish, *(watch(*kind) for kind in kinds)],
                              dense_output=True, max_step=step, rtol=rtol, atol=atol)
         segments.append((t, float(solution.t[-1]), solution.sol, mode))
@@ -354,6 +357,8 @@ def race(car, cartridge, chassis=None, grip=None, front=None, rear=None, line=No
             for k in (0, 1):        # equal axles catch up together
                 if k == axle or (not mode.rolls[k] and not (mode.airborne and k) and abs(y[1] - y[2 + k]) < 1e-9):
                     y[2 + k], mode = y[1], mode.roll(k)
+        elif ended == "stands" and axle == 0:
+            front_leaves()
         elif ended == "stands":
             mode = lift(mode)
         else:

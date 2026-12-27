@@ -55,14 +55,22 @@ class Shape:
 
     front_track_mm: float = 54.0    # between the middles of the left and right wheels
     rear_track_mm: float = 51.5
-    roll_gyration_mm: float = 16.0
+    roll_gyration_mm: float = 16.0  # both of the car without its cartridge, like the pitch gyration of the Chassis
     yaw_gyration_mm: float = 55.0
-    # Of a car whose nose points off its path (cfd/yaw.py). Forces are along the path and across it.
+    # Of a car whose nose points off its path (cfd/yaw.py). Forces are along the path and across it. All of them, the
+    # angle and the speed too, belong to one point of the car: when it turns, every station has a path of its own.
+    yaw_about_mm: float | None = None   # that point, behind the front axle; None: the centre of mass
     side_area_cm2: float = 0.0      # aerodynamic side force per radian of yaw, over q; positive to the side the nose is on
+    side_height_mm: float | None = None     # where it acts, above the track; None: at the height of the drag
     yaw_volume_cm3: float = 0.0     # aerodynamic yaw moment per radian of yaw, over q; positive turns it further
-    yaw_about_mm: float | None = None   # the point of that moment, behind the front axle; None: the centre of mass
     yaw_damping_cm4: float = 0.0    # aerodynamic moment against turning at the rate r, over q r / speed
+    turn_side_cm3: float = 0.0      # aerodynamic side force of turning at the rate r, over q r / speed; positive to the inside
     yaw_drag: float = 0.0           # drag area grows as 1 + yaw_drag * angle^2 (rad)
+
+    @property
+    def without_air(self):
+        """The same car in air that only drags."""
+        return Shape(self.front_track_mm, self.rear_track_mm, self.roll_gyration_mm, self.yaw_gyration_mm)
 
 
 @dataclass
@@ -121,8 +129,11 @@ class _Body:
     def balance(self, gas):
         """(mass, centre of mass behind the front axle, above the axles, roll / pitch / yaw inertia)."""
         mass = self.rest_kg + gas
-        behind, height, pitch = self.chassis.balance(self.body_kg, mass - self.body_kg, self.radius)
-        return mass, behind, height, (mass * (1e-3 * self.shape.roll_gyration_mm) ** 2, pitch, mass * (1e-3 * self.shape.yaw_gyration_mm) ** 2)
+        chassis, both = self.chassis, self.body_kg * (mass - self.body_kg) / mass         # two bodies about their common centre
+        behind, height, pitch = chassis.balance(self.body_kg, mass - self.body_kg, self.radius)
+        roll = self.body_kg * self.shape.roll_gyration_mm ** 2 + both * (chassis.thrust_height_mm - chassis.body_com_height_mm) ** 2
+        yaw = self.body_kg * self.shape.yaw_gyration_mm ** 2 + both * (chassis.cartridge_behind_mm - chassis.body_com_behind_mm) ** 2
+        return mass, behind, height, (1e-6 * roll, pitch, 1e-6 * yaw)
 
     def friction(self, speed):
         return self.slide + (self.stick - self.slide) * math.exp(-(speed / STICK_SPEED) ** 2)
@@ -181,19 +192,22 @@ class _Body:
                 lost_damp += (max(self.k * pressed, 0.0) - load) * hz
                 stored += 0.5 * self.k * pressed * pressed if pressed > 0 else 0.0
 
-        chassis = self.chassis
-        q_air = self.half_rho * (vx * vx + vy * vy)
-        slant = psi - math.atan2(vy, vx) if vx > 0.1 else 0.0
-        area = self.car.drag_area_m2 * (1 + self.shape.yaw_drag * slant * slant)
-        speed = math.hypot(vx, vy)
+        chassis, shape = self.chassis, self.shape
+        off = 0.0 if shape.yaw_about_mm is None else behind - 1e-3 * shape.yaw_about_mm
+        ux, uy = vx - wz * off * sp, vy + wz * off * cp         # of the point that the air's coefficients belong to
+        q_air, speed = self.half_rho * (ux * ux + uy * uy), math.hypot(ux, uy)
+        slant = psi - math.atan2(uy, ux) if ux > 0.1 else 0.0
         air = (0.0, 0.0)
         if speed > 0:
-            pull, sideways = q_air * area, q_air * 1e-4 * self.shape.side_area_cm2 * slant
-            air = ((-pull * vx - sideways * vy) / speed, (-pull * vy + sideways * vx) / speed)
-            add(out(0.0, 0.0, 1e-3 * chassis.drag_height_mm - radius - height), (*air, 0.0))
-            moment[2] += q_air * (1e-6 * self.shape.yaw_volume_cm3 * slant - 1e-8 * self.shape.yaw_damping_cm4 * wz / speed)
-            if self.shape.yaw_about_mm is not None:     # the force across the car, ahead of the centre of mass or behind it
-                moment[2] += (behind - 1e-3 * self.shape.yaw_about_mm) * (sideways * math.cos(slant) + pull * math.sin(slant))
+            pull = q_air * self.car.drag_area_m2 * (1 + shape.yaw_drag * slant * slant)
+            sideways = q_air * (1e-4 * shape.side_area_cm2 * slant + 1e-6 * shape.turn_side_cm3 * wz / speed)
+            along, across = (-pull * ux / speed, -pull * uy / speed), (-sideways * uy / speed, sideways * ux / speed)
+            air = (along[0] + across[0], along[1] + across[1])
+            above = chassis.drag_height_mm if shape.side_height_mm is None else shape.side_height_mm
+            add(out(0.0, 0.0, 1e-3 * chassis.drag_height_mm - radius - height), (*along, 0.0))
+            add(out(0.0, 0.0, 1e-3 * above - radius - height), (*across, 0.0))
+            moment[2] += q_air * (1e-6 * shape.yaw_volume_cm3 * slant - 1e-8 * shape.yaw_damping_cm4 * wz / speed)
+            moment[2] += off * (sideways * math.cos(slant) + pull * math.sin(slant))    # the force across the car, ahead of the centre of mass
             add(out(behind, 0.0, -height), (0.0, 0.0, q_air * 1e-4 * chassis.lift_area_front_cm2))
             add(out(behind - 1e-3 * chassis.wheelbase_mm, 0.0, -height), (0.0, 0.0, q_air * 1e-4 * chassis.lift_area_rear_cm2))
         back = behind - 1e-3 * chassis.cartridge_behind_mm

@@ -1,24 +1,24 @@
 # © 2026 Ermis Tatsis. All rights reserved.
 """The air on a car whose nose points off its path, as mechanics/body.py wants it.
 
-    across the path     S = q A_s psi               to the side the nose is on
-    yaw moment          N = q V psi                 turns the nose further when V > 0
-    along the path      D = q CdA (1 + k psi^2)     q = rho v^2 / 2, psi in radians
+    across the path     S = q (A_s psi + b r / v)   to the side the nose is on; the second part to the inside of a turn
+    yaw moment          N = q (V psi - W r / v)     turns the nose further when V > 0, resists the turning when W > 0
+    along the path      D = q CdA (1 + k psi^2)     q = rho v^2 / 2, psi in radians, r the rate of turning to the left
 
-V belongs to a point on the centre line, `ABOUT_MM` behind the front axle. About another point, d further back,
+All of it belongs to one point on the centre line, `ABOUT_MM` behind the front axle: psi is the angle between the nose
+and the path of that point. The centre of mass is 33 to 39 mm further back and has another path when the car turns, so
+body.py takes the angle and the speed at the point, and carries the force across the car from there:
 
-    N' = N + d (S cos psi + D sin psi)
-
-because the drag of a turned car also pushes across it.
-
-A car that turns at the rate r meets the air at another angle at each station, psi - r l / v at l ahead of the
-point, and that resists the turning:
-
-    N = - q W r / v
+    N' = N + d (S cos psi + D sin psi)              about a point d further back; a turned car's drag pushes across it too
 
 The tunnel has no turning air, so the car is bent instead: a parabola gives every station in straight air the angle
-that it has while the straight car turns. Left out are the pull of the air's own curved path on the body and the
-side force of turning.
+that it has while the straight car turns, psi - r l / v at l ahead of the point.
+
+Left out:
+    the pull of the air's own curved path on the body
+    300 to 550 cm4 of W, 5 to 10 %: the bend also moves the drag of each part to the side, and the bent car reads that
+    much too little resistance. It is a range because only the wheels turn with the bend, the rest is shifted slice by slice
+    the discs in the wheels, which stand still on the car and were flown spinning
 
 The real car flies in the fine tunnel (sparse.py), and there the car is turned, not the wind: walls stand where the
 triangles are, so a turned car loses nothing to the cells, and the inlet, the road and the sides stay as they are
@@ -41,7 +41,11 @@ import numpy as np
 from ..mechanics.body import Shape
 from .surface import Body
 
-ABOUT_MM = 75.0         # near the loaded car's centre of mass
+ABOUT_MM = 75.0         # the point of the tunnel's moments; the loaded car's centre of mass is 39 mm further back, the empty car's 33
+REACHED_DEG = 4.0       # the weaving car stays below this, so only flights up to it count
+# Where the forces act, above the track. They go together: each alone moves the race the other way.
+SIDE_HEIGHT_MM = 10.0   # rolling moment over side force of the flights below: 11.2 +- 1.2 at 3 degrees, 9.6 +- 0.3 at 6
+DRAG_HEIGHT_MM = 17.0   # pressure and friction on the surface of the second fine flight; that map holds 14.2 of the 16.5 cm2
 
 # The real car with 1 mm cells near it, 32 bits, 4 car lengths before the average and 7.5 to 9 in it. The errors are those of
 # the time average alone; what the cells do is larger (docs/ideas/air-forces.md).
@@ -51,13 +55,17 @@ READINGS = ((0, 19.49, 0.03, -0.06, 0.05, 1.0, 0.4),
             (6, 20.70, 0.03, 6.34, 0.06, 33.3, 0.6))
 # (r / v in 1/m, yaw volume and its error in cm3): straight, and bent for turning to the left
 TURNING = ((0.0, 1.0, 0.4), (0.6, -31.4, 0.6))
+# (the same, side area and its error in cm2)
+TURNING_SIDE = ((0.0, -0.06, 0.05), (0.6, 1.67, 0.07))
 
 
 def _line(x, y, error):
-    """(constant, slope, their standard errors) of the weighted straight line."""
+    """(constant, slope, their standard errors) of the weighted straight line. Where the points miss it, the errors grow with the misfit."""
     rows = np.column_stack([np.ones_like(x), x]) / error[:, None]
     cover = np.linalg.inv(rows.T @ rows)
-    return *(cover @ rows.T @ (y / error)), *np.sqrt(np.diag(cover))
+    found = cover @ rows.T @ (y / error)
+    misfit = ((y / error - rows @ found) ** 2).sum() / (len(x) - 2) if len(x) > 2 else 0.0
+    return *found, *np.sqrt(np.diag(cover) * max(1.0, misfit))
 
 
 def fit(readings):
@@ -83,10 +91,16 @@ def damping(turning):
     return -100 * float(slope), 100 * float(error)
 
 
+def side_of_turning(turning):
+    """(b in cm3, its standard error) from the side areas of the bent car."""
+    _, slope, _, error = _line(*np.array(turning, float).T)
+    return 100 * float(slope), 100 * float(error)
+
+
 def in_yaw(shape=Shape()):
-    """This Shape with that air on it."""
-    found = fit(READINGS)[0]
-    return replace(shape, yaw_about_mm=ABOUT_MM, yaw_damping_cm4=damping(TURNING)[0],
+    """This Shape with the air of our car on it, whatever car it is. It belongs with a drag at DRAG_HEIGHT_MM."""
+    found = fit([row for row in READINGS if abs(row[0]) <= REACHED_DEG])[0]
+    return replace(shape, yaw_about_mm=ABOUT_MM, side_height_mm=SIDE_HEIGHT_MM, yaw_damping_cm4=damping(TURNING)[0], turn_side_cm3=side_of_turning(TURNING_SIDE)[0],
                    **{name: found[name] for name in ("side_area_cm2", "yaw_volume_cm3", "yaw_drag")})
 
 
@@ -229,10 +243,15 @@ def fly(cell, angles, rates=(), settle=4.0, averaged=9.0, folder=None):
     return kept
 
 
+WHERE = "where the drag acts"
+
+
 def costs(starts=12):
-    """(finish times without this air, {part of it: finish times with that part alone or with all}) of your car, one per crooked start.
+    """(finish times without this air, {part of it: finish times}) of our car, one per crooked start.
 
     Every other layer of models/full.py is on. The starts are the three of mechanics/study.py and more that are as crooked.
+    The drag acts at DRAG_HEIGHT_MM in every run. WHERE lets the plain drag act at its point along the car, where it pushes
+    a turned car across; each other part is added to that one alone, and the last run has them all.
     """
     from ..cartridge.closures import STAND_FIT
     from ..cartridge.transient import TransientCartridge
@@ -243,13 +262,16 @@ def costs(starts=12):
     gas, random = TransientCartridge(moving_kg=CAR.loaded_kg + CAR.rotational_kg, **STAND_FIT), np.random.default_rng(1)
     spread = np.sqrt(np.mean([np.square(astuple(one)) for one in study.CREW], axis=0))
     crew = [*study.CREW, *(Alignment(*(spread * random.normal(size=len(spread)))) for _ in range(starts - len(study.CREW)))][:starts]
+    chassis = CHASSIS.with_(drag_height_mm=DRAG_HEIGHT_MM)
 
     def race(shape):
-        return np.array([body.race(CAR, gas, chassis=CHASSIS, shape=shape, line=LINE, alignment=one, front=TestedWheel(), rear=TestedWheel()).finish_time
+        return np.array([body.race(CAR, gas, chassis=chassis, shape=shape, line=LINE, alignment=one, front=TestedWheel(), rear=TestedWheel()).finish_time
                          for one in crew])
     whole = in_yaw(SHAPE)
-    parts = {"side force": "side_area_cm2", "moment": "yaw_volume_cm3", "extra drag": "yaw_drag", "resistance to turning": "yaw_damping_cm4"}
-    found = {label: race(replace(SHAPE, yaw_about_mm=ABOUT_MM, **{name: getattr(whole, name)})) for label, name in parts.items()}
+    placed = replace(SHAPE, yaw_about_mm=ABOUT_MM, side_height_mm=SIDE_HEIGHT_MM)
+    parts = {"side force": "side_area_cm2", "moment": "yaw_volume_cm3", "extra drag": "yaw_drag", "resistance to turning": "yaw_damping_cm4",
+             "side force of turning": "turn_side_cm3"}
+    found = {WHERE: race(placed), **{label: race(replace(placed, **{name: getattr(whole, name)})) for label, name in parts.items()}}
     return race(SHAPE), {**found, "all together": race(whole)}
 
 
@@ -266,7 +288,7 @@ def main(argv=None):
         plain, found = costs()
         print(f"without this air {plain.mean():.4f} s, from {plain.min():.4f} to {plain.max():.4f} over {len(plain)} crooked starts")
         for label, times in found.items():
-            lost = 1e3 * (times - plain)
+            lost = 1e3 * (times - (plain if label in (WHERE, "all together") else found[WHERE]))
             print(f"{label:24s}{lost.mean():+6.2f} ms ({lost.min():+.2f} to {lost.max():+.2f})")
         return
     fly(1e-3 * given.cell, given.angles, given.rates, given.settle, given.averaged)

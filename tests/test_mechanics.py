@@ -437,6 +437,23 @@ def test_drag_and_rear_lift_turn_the_car_the_right_way():
     assert now.loads[1] == pytest.approx(rear, abs=1e-6)
 
 
+@pytest.mark.parametrize("grip, inertia", ((None, 1.657), ((0.36, 0.30), 1.657), ((0.06, 0.05), 2.75)))
+def test_a_front_axle_that_lifts_is_reported(grip, inertia):
+    """With no grip limit, with one, and with front wheels that still slide when they unload: a front load below zero never passes.
+
+    The moment is the first at which the run without lift would have lost q (L - drag's share) from its front load.
+    """
+    from sim4stem.models.car import CAR, CHASSIS
+    car, light = CAR.with_(wheel_inertia_g_cm2=inertia), CHASSIS.with_(lift_area_front_cm2=7.0, lift_area_rear_cm2=2.94)
+    quick = dict(step=5e-3, rtol=1e-7, atol=1e-9)
+    down = vehicle.race(car, paper.cartridge(), chassis=CHASSIS, grip=grip, **quick)
+    due = down.t[np.argmax(down.front_load < 0.61 * down.v ** 2 * 7e-4)]
+    with pytest.raises(ValueError, match="front axle leaves the track") as told:
+        vehicle.race(car, paper.cartridge(), chassis=light, grip=grip, **quick)
+    assert float(str(told.value).split(" at ")[1].split(" s")[0]) == pytest.approx(due, abs=0.02)
+    assert vehicle.race(car, paper.cartridge(), chassis=CHASSIS.with_(lift_area_front_cm2=2.0), grip=grip, **quick).front_load.min() > 0
+
+
 def test_the_published_wheel_brakes_with_its_published_torque():
     """Both wheels of an axle: force at the rim = 2 x torque / radius."""
     wheel, speed, radius = resistance.TestedWheel(), 15.0, 0.0142
