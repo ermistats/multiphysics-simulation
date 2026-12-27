@@ -87,9 +87,32 @@ The file has no densities. `weigh` in `models/car.py` gives them: each wheel get
 
 ### The lightest body
 
-`sim4stem lightest` finds what the rules ask of the body: the wall round the chamber (11.6 cm³) and the virtual cargo (19.5 cm³), together 31 of 131 cm³ or 5.0 of 21.0 g. 15.6 g if today's outside also stays with a 3 mm skin (assumed). The car needs only 3.0 g less, so the body does not stand in the way. A gram of it is worth 9.2 to 9.4 ms, depending on where it sits.
+`sim4stem lightest`, without a file, answers for our car: 51.0 g (weighed), 3.0 g over the least mass, worth 28 ms. The densities are the assumed ones of `models/car.py`: body block 0.16 g/cm³, the other fixed parts 0.74.
 
-**The command itself still refuses this car.** Its surface has some open edges, and the command wants a closed body. For the numbers above that check was set aside; filled with cells, the body's volume is within 1 % of the mesh's own. Strength is not checked. The halo's pocket is not counted.
+**The open edges are hairline seams, not holes.** The body has 39 edges that do not match, 0.63 mm in all. They can hide at most 0.0001 % of its volume. A hole, or a crack wider than 0.05 mm, is still refused, with its place.
+
+**What the rules ask for** is 31 of 131 cm³: the wall round the chamber (11.6) and the virtual cargo (19.5). That is a bound, not a plan.
+
+**What a cutter can reach** is much less. Straight cuts from below with a 3 mm cutter, 3 mm walls (assumed), nothing under the halo, seen from above and the sides unchanged:
+
+| Pocket | g | ms | Front axle at rest, mN (135 today) |
+|---|---:|---:|---:|
+| Under the chamber | 0.11 | 1.0 | +0.2 |
+| Behind the cargo | 0.48 | 4.5 | -0.1 |
+| Beside the cargo | 0.31 | 2.9 | -0.4 |
+| In the side pods | 1.49 | 13.8 | -4.7 |
+| Ahead of the cargo (two pockets; the picture leaves out the small one, 0.02 g) | 0.41 | 3.8 | -2.3 |
+| **All** | **2.80** | **25.9** | **-7.3** |
+
+With 2.5 mm walls it is 3.4 g, with 2 mm 4.2 g. The grams scale with the block's density: 2.1 g at 0.12 g/cm³, 3.5 g at 0.20.
+
+![Where the grams can go, and what each does to the front axle](../images/car-grams.png)
+
+Grams are worth the same within 2 % wherever they sit; the balance differs far more. 3 g out of the rear wing put 6.5 mN on the front axle, 3 g out of the front wing take 37 mN off it.
+
+Not checked: strength, the air in the open pockets, and the rule for the block under the halo (T4.4).
+
+`python -m sim4stem.figures.grams` draws the picture again.
 
 ## How the code was checked
 
@@ -116,7 +139,7 @@ The checks use a block on wheels from `tests/known_solids.py`, whose volumes and
 ## Ideas, ranked
 
 1. **Scales and mesh together.** Weighed parts give their densities, the whole car gives one more equation, the balance point on a knife edge another. Solve and show what is left over. *Why:* the balance is still assumed, and it finds glue, paint and forgotten parts. *Needs:* a 0.01 g scale. `--weighed` should then mean a whole wheel, not each body of it. *Effort* S.
-2. **`lightest` for bodies with small holes.** Accept a surface whose cells agree with its volume, as here. *Effort* S.
+2. ~~`lightest` for bodies with hairline seams~~ **Done.**
 3. **Rear axle on video.** Film the rear wheels for the first 0.1 s with the opening two degrees low, where they lift at 6.5 N. The website's thrust would lift them, the paper's would not. *Risk:* the guides may hold the car down. *Effort* S.
 4. **Wall-thickness map.** For each face the largest ball that fits inside, coloured below a limit. It shows where a lighter part would break. *Check:* spheres, plates, wedges. *Effort* S.
 5. **Section areas and their kinks.** On this car the largest section is 13.9 cm² at 98 mm behind the front axle, and the steepest closing is at 189 mm, where the body ends round the cartridge. A cheap guide to where the air may let go, not a drag number. *Effort* S.

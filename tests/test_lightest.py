@@ -8,9 +8,11 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from scipy.ndimage import distance_transform_edt
 
 from sim4stem.cli import main
-from sim4stem.geometry import car as cars, design, lightest, measure, rules
+from sim4stem.dynamics.trajectory import GRAVITY
+from sim4stem.geometry import car as cars, design, lightest, measure, mesh as meshes, pockets, rules
 import known_solids
 from sim4stem.geometry.mesh import Mesh, merged, write_stl
 from sim4stem.mechanics.study import GRIP, QUICK
@@ -267,6 +269,192 @@ def test_joints_are_the_shortest_bars():
     assert lightest._joints(kept, 0.5) == pytest.approx(0.5 * (5 + 11)) and lightest._joints(kept[:10], 0.5) == 0
 
 
+# --- seams and holes ----------------------------------------------------------------------
+
+def cracked(mesh, half, width):
+    """The box's roof cut along y = half and its two sides moved apart by `width` (m): the same body with a crack in its roof."""
+    points, faces = mesh.vertices, mesh.faces
+    roof = np.flatnonzero((np.abs(points[faces][:, :, 2] - BOX[2][1] * 1e-3) < 1e-9).all(axis=1))
+    sides = [measure.clip(points[faces[roof]], (0, side, 0), side * half) for side in (1, -1)]
+    sides[0][np.abs(sides[0][:, :, 1] - half) < 1e-9, 1] += width
+    loose = np.concatenate(sides)
+    loose = loose[np.linalg.norm(np.cross(loose[:, 1] - loose[:, 0], loose[:, 2] - loose[:, 0]), axis=1) > 1e-12]
+    rest = mesh.part(~np.isin(np.arange(len(faces)), roof))
+    corners = np.concatenate([rest.vertices, loose.reshape(-1, 3)])
+    whole = meshes._unique_points(np.round(corners, 9), np.concatenate([rest.faces, np.arange(3 * len(loose)).reshape(-1, 3) + len(rest.vertices)]))
+    return Mesh(*whole, names=("body",))
+
+
+@pytest.fixture(scope="module")
+def box(boxed):
+    return next(b.mesh for b in boxed.bodies if b.role == "body")
+
+
+def with_body(geometry, mesh):
+    """The car with another body surface, as split() would hand it over."""
+    bodies = [replace(b, mesh=mesh, closed=False, moments=measure.moments(mesh)) if b.role == "body" else b for b in geometry.bodies]
+    return replace(geometry, bodies=bodies)
+
+
+def test_a_hairline_crack_is_accepted_with_its_volume_error(boxed, box):
+    """10 micrometres wide and as long as the roof, exactly on a plane of cell centres: every ray of that plane falls through it.
+
+    At both ends the roof's rim has a corner more than the wall below it, as in many CAD files: 2 x 56 mm of edge that fit without a gap."""
+    torn, width = cracked(box, 0.25e-3, 1e-5), 1e-5
+    seen, length = lightest.seams(torn), 1e-3 * (np.ptp(BOX[0]) + 2 * np.ptp(BOX[1]))
+    assert lightest.seams(box) is None and seen.edges >= 2
+    assert seen.length == pytest.approx(2 * length, rel=1e-3) and seen.width == pytest.approx(width, rel=0.1)
+    lost = abs(measure.moments(torn).volume - measure.moments(box).volume)
+    assert 0 < lost < seen.volume < 0.01 * measure.moments(box).volume
+    whole, found = lightest.lightest(boxed), lightest.lightest(with_body(boxed, torn))
+    assert (found.kind == whole.kind).all() and found.must_stay == whole.must_stay
+    note = next(note for note in found.notes if "hairline seams, not holes" in note)
+    assert f"at most {100 * seen.volume / measure.moments(torn).volume:.1g} %" in note
+    assert not any("open edges" in note for note in whole.notes)
+
+
+def test_what_the_open_edges_say_is_the_winding_number(box):
+    """The fraction from the edges alone against the solid angles of every face."""
+    rng, torn = np.random.default_rng(5), cracked(box, 0.25e-3, 4e-3)
+    points = rng.uniform(*(1e-3 * np.array(BOX).T + ((-5e-3,), (5e-3,))), (40, 3))
+    edge, _, forward, low, high, _ = meshes._edge_table(torn.faces)
+    once = np.isin(edge, np.flatnonzero(np.bincount(edge) == 1))
+    start, end = np.where(forward, low, high)[once], np.where(forward, high, low)[once]
+    exact = meshes.inside(torn, points)
+    part = lightest._fraction(points, torn.vertices[start], torn.vertices[end], np.ones(len(start)))
+    assert np.abs(exact - np.round(exact)).max() > 0.02
+    apart = part - exact
+    assert np.abs(apart - np.round(apart)).max() < 1e-9
+
+
+def test_real_holes_are_refused(boxed, box):
+    """A wide crack, one lost triangle, two holes that cancel in the volume, and a hole with a ragged rim of tiny triangles."""
+    with pytest.raises(ValueError, match="holes.*mm across"):
+        lightest.lightest(with_body(boxed, cracked(box, 0.25e-3, 0.3e-3)))
+    lost = np.ones(len(box.faces), bool)
+    lost[3] = False
+    with pytest.raises(ValueError, match="surface has holes"):
+        lightest.lightest(with_body(boxed, box.part(lost)))
+    vectors, centre = box.area_vectors, box.triangles.mean(axis=1)
+    flank = [int(np.argmax(side * vectors[:, 1])) for side in (1, -1)]          # the same area on both sides: the volume stays
+    pair = ~np.isin(np.arange(len(box.faces)), flank)
+    assert np.linalg.norm(vectors[~pair].sum(axis=0)) < 1e-3 * np.linalg.norm(vectors[~pair], axis=1).sum() and np.ptp(centre[~pair][:, 1]) > 0.05
+    with pytest.raises(ValueError, match="surface has holes"):
+        lightest.lightest(with_body(boxed, box.part(pair)))
+    rng, n = np.random.default_rng(7), 60
+    grid = np.stack(np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij"), axis=-1).reshape(-1, 2) * 0.1e-3
+    inner = ((grid > 1e-9) & (grid < n * 0.1e-3 - 1e-9)).all(axis=1)
+    grid[inner] += rng.uniform(-3e-5, 3e-5, (inner.sum(), 2))
+    corner = (np.arange(n)[:, None] * (n + 1) + np.arange(n)).ravel()
+    faces = np.concatenate([np.stack([corner, corner + n + 1, corner + n + 2], axis=1), np.stack([corner, corner + n + 2, corner + 1], axis=1)])
+    sheet = Mesh(np.column_stack([grid, np.zeros(len(grid))]), faces)
+    lid = known_solids.loft([(0.0, 3e-3, 0.0, 5e-3), (6e-3, 3e-3, 0.0, 5e-3)])[0].placed(offset=(0, 3e-3, 0))
+    top = (np.abs(lid.triangles[:, :, 2] - 5e-3) < 1e-9).all(axis=1)
+    middle = sheet.triangles.mean(axis=1)[:, :2]
+    ragged = np.linalg.norm(middle - 3e-3, axis=1) + rng.uniform(0, 2e-4, len(middle)) > 1e-3
+    fine = merged([lid.part(~top), sheet.part(ragged).placed(offset=(0, 0, 5e-3))])
+    seen = lightest.seams(fine)
+    assert seen.width > lightest.HAIRLINE
+
+
+# --- what a cutter can reach --------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def cut(boxed, worth):
+    found = lightest.lightest(boxed)
+    return found, pockets.pockets(boxed, found, worth=worth)
+
+
+def test_pockets_leave_walls_and_every_rule(boxed, cut):
+    found, chosen = cut
+    taken = np.sum([p.cells for p in chosen], axis=0)
+    solid = found.kind != lightest.AIR
+    assert taken.max() == 1 and not (taken[found.kind != lightest.SPARE]).any()           # no cell twice, none that must stay
+    x, y, z = np.meshgrid(*(1e3 * (found.origin[k] + (np.arange(n) + 0.5) * found.cell) for k, n in enumerate(solid.shape)), indexing="ij", sparse=True)
+    below = np.any([p.cells for p in chosen if p.side == "below"], axis=0)
+    left = np.min(np.broadcast_arrays(x + 16, 157 - x, y + 28, 28 - y, 47 - z), axis=0)[below]
+    assert 3.0 <= left.min() < 3.51 and (z + 0 * x + 0 * y)[below].min() < 5.5                # 3 mm to every outside but the floor, where it opens
+    before = int(round(-found.origin[0] / found.cell))
+    remains = solid & (taken == 0)
+    assert rules.cargo_spare(remains[before:before + 260], found.cell).max() >= 0
+    assert lightest.label(remains, np.ones((3, 3, 3)))[1] == 1
+    # Nothing opens in the air above or beside the car unless another part covers it.
+    assert all(p.side == "below" or p.covered == 1 for p in chosen) and any(p.side == "below" for p in chosen)
+
+
+def test_a_pocket_in_a_block_has_its_textbook_volume():
+    """A plain block of 40 x 30 x 20 mm, open below: (40 - 2 w)(30 - 2 w)(20 - w), less the corners that a round cutter leaves."""
+    solid = np.zeros((84, 64, 44), bool)
+    solid[2:82, 2:62, 2:42] = True
+    cells, covered = pockets._reach(solid, solid, np.zeros_like(solid), 2, 1, 3e-3, 3e-3, 0.5e-3, True)
+    assert float(cells.sum()) * 0.125 == pytest.approx(34 * 24 * 17 - 4 * (1 - np.pi / 4) * 1.5 ** 2 * 17, rel=0.004) and not covered.any()
+    assert cells[42, 32, 2] and not cells[42, 32, 36:].any()
+    shut = pockets._reach(solid, solid, np.zeros_like(solid), 2, 1, 3e-3, 3e-3, 0.5e-3, False)[0]
+    lid = np.zeros_like(solid)
+    lid[20:60, 20:40, :2] = True
+    behind, hidden = pockets._reach(solid, solid, lid, 2, 1, 3e-3, 3e-3, 0.5e-3, False)
+    assert not shut.any() and (behind == hidden).all() and behind.any() and not behind[~lid.any(axis=2)].any()
+    above = pockets._reach(solid, solid, np.zeros_like(solid), 2, -1, 3e-3, 3e-3, 0.5e-3, True)[0]
+    assert (above[:, :, ::-1] == cells).all()
+
+
+def lidded(geometry, x, length, width):
+    """The boxed car with a plate of 1 mm on its roof."""
+    plate = known_solids.loft([(x, width / 2, 47, 48), (x + length, width / 2, 47, 48)])[0]
+    mesh = Mesh(plate.vertices * 1e-3, plate.faces, names=("lid",))
+    return replace(geometry, bodies=[*geometry.bodies, cars.Body("lid", "part", mesh, True, measure.moments(mesh), 0.0, 1000.0)])
+
+
+def test_pockets_from_two_sides_keep_a_wall_between_them(boxed, cut):
+    """A lid over the cargo lets the cutter in from above, beside pockets that come from below."""
+    found, _ = cut
+    chosen = pockets.pockets(lidded(boxed, 1e3 * found.cargo[0], 60, 40), found)
+    above, below = (np.any([p.cells for p in chosen if p.side == side], axis=0) for side in ("above", "below"))
+    away = distance_transform_edt(~below) * found.cell
+    assert above.sum() > 1000 and away[above].min() >= 3e-3
+    assert all(p.covered == 1 for p in chosen if p.side == "above")
+
+
+def test_nothing_is_cut_under_the_halo(boxed, cut):
+    """A part of 50 x 25 mm is the halo; one of 48 x 25 mm is not."""
+    found, chosen = cut
+    x, y = (found.origin[k] + (np.arange(found.kind.shape[k]) + 0.5) * found.cell for k in (0, 1))
+    under = ((x > 0) & (x < 50e-3))[:, None] & (np.abs(y) < 12.5e-3)
+    cells = lambda length: np.any([p.cells for p in pockets.pockets(lidded(boxed, 0, length, 25), found)], axis=0)
+    assert np.any([p.cells for p in chosen], axis=0)[under].any() and cells(48)[under].any() and not cells(50)[under].any()
+    assert (pockets.under_halo(lidded(boxed, 0, 50, 25), found).any(axis=2) == under).all()
+
+
+def test_balance_after_a_pocket_by_moments_about_the_rear_axle(boxed, cut):
+    found, chosen = cut
+    p = chosen[0]
+    grams, x = 1e3 * found.density * p.moments.volume, p.moments.centre[0]
+    lighter = pockets.without(boxed, [(p, 0.5)])
+    assert 1e3 * (boxed.mass_properties[0] - lighter.mass_properties[0]) == pytest.approx(0.5 * grams)
+    change = lighter.axle_loads()[0] - boxed.axle_loads()[0]
+    assert change == pytest.approx(-GRAVITY * 0.5e-3 * grams * (0.130 - x) / 0.130, rel=1e-6)
+    assert change == pytest.approx(pockets.front_axle(boxed, x) * 0.5e-3 * grams, rel=1e-9)
+    plan = pockets.first(chosen, found.density, 1e-3)
+    assert sum(share * found.density * q.moments.volume for q, share in plan) == pytest.approx(1e-3)
+    from_the_tail = pockets.first(pockets.tail_first(chosen), found.density, 1e-3)
+    assert pockets.without(boxed, from_the_tail).axle_loads()[0] >= pockets.without(boxed, plan).axle_loads()[0]
+
+
+def test_the_picture_counts_the_same_grams_and_names_no_part(boxed, cut, monkeypatch):
+    from sim4stem.figures import grams
+    found, chosen = cut
+    drawn = []
+    monkeypatch.setattr(grams, "save", lambda figure, path: drawn.append(figure))
+    grams.grams(boxed, found, chosen, 14.0, None)
+    texts = [text.get_text() for text in drawn[0].findobj(grams.plt.Text)]
+    total = 1e3 * found.density * sum(p.moments.volume for p in chosen)
+    assert any(text.startswith(f"{total:.1f} of the {1e3 * found.useful:.1f} g too many") for text in texts)
+    assert not any(body.name and body.name in text for body in boxed.bodies for text in texts if body.name not in ("body", "rear wing"))
+    grams.plt.close(drawn[0])
+    kind = grams._classes(boxed, found, chosen)
+    assert (kind == 4).sum() == sum(p.cells.sum() for p in chosen) and ((kind == 0) == (found.kind == lightest.AIR)).all()
+
+
 # --- what is refused or noted -------------------------------------------------------------
 
 def test_a_body_without_room_for_the_cargo_is_refused():
@@ -326,10 +514,14 @@ def test_command_line(tmp_path, model, capsys):
     density = [word for name, value in DENSITY.items() for word in ("--density", f"{name}={value}")]
     assert main(["lightest", file, *density, "--drag", "0.985", "--incline", "2.25"]) == 0
     text = capsys.readouterr().out
+    assert "What a 3 mm cutter can take" in text and "The other parts" in text
     assert "5.91 g   19 % of today" in text and "1.52 g are worth taking out, 13.9 ms" in text and "Not known here:" in text and "strength" in text
     assert main(["lightest", file, "--wall", "2"]) == 0
     text = capsys.readouterr().out
-    assert "axle seats, 2 mm (assumed)" in text and "Whole car     unknown" in text and "No times" in text
+    assert "cutter can take" not in text and "axle seats, 2 mm (assumed)" in text and "Whole car     unknown" in text and "No times" in text
+    with pytest.raises(SystemExit) as stop:
+        main(["lightest", "--density", "body=0.16"])                # your own car is weighed already
+    assert stop.value.code == 2 and "belong to a file" in capsys.readouterr().err
     for words in (["--wall", "0.003"], ["--density", "body=190"], ["--drag", "-1", "--incline", "2"]):
         with pytest.raises(SystemExit) as stop:
             main(["lightest", file, *density, *words])

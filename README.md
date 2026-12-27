@@ -37,6 +37,10 @@ The vortices go on behind the car. They stop in the picture where the cells beco
 
 ![Finish time of 40,000 virtual cars](docs/images/design-map.png)
 
+**Where the grams can go.** The car is 3.0 g heavier than the rules ask for, and that costs 28 ms. Pockets milled from below give 2.8 g without changing the outside. The density of the block is assumed and strength is not checked.
+
+![Pockets in the body, what each gives and what it does to the front axle](docs/images/car-grams.png)
+
 **The car as a body in space.** Seventeen equations solved together: it moves, sways, bounces, rolls, pitches and yaws on four wheels that each have their own grip. The rear wheels skid at launch and the car weaves along its tether line.
 
 ![Load on each wheel, wheel slip and weave](docs/images/moving-car.png)
@@ -109,7 +113,7 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 | `sim4stem compare --with drag=0.8 --with mass=48` | Why is the changed car faster or slower? |
 | `sim4stem mesh car.blend --density body=0.19 --weighed wheel=1.75` | What does the 3D model say? |
 | `sim4stem versions old.stl new.stl --density body=0.19 --density '*=1' --drag 0.404 --incline 2.25` | What did a redesign move, and what is each move worth? |
-| `sim4stem lightest car.stl --density body=0.19 --density '*=1' --drag 0.404 --incline 2.25` | How light may the body get, and which grams should go first? The body must be a closed solid; the one in our car's file still has open edges |
+| `sim4stem lightest` | How light may the body get, and which grams should go first? Without a file it answers for our car: pockets that a cutter can reach, what each is worth and what it does to the balance |
 | `sim4stem search --shapes 40 --repeats 3 --prove 2` | Which small changes of the car's own surface make it faster? Bends the CAD file, flies each shape, learns and goes on where it stopped ([shape-search.md](docs/ideas/shape-search.md)) |
 | `sim4stem cartridge` | How much does the cartridge model matter? |
 | `sim4stem effects` | What do slip, lift-off, weave, bearings and joints cost? |

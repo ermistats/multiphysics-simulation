@@ -14,6 +14,12 @@ The lightest body that the rules leave possible inside today's body, on a grid o
     worth       ms saved per gram taken out at (x, z). In the paper's race it is the same
                 everywhere, k_m. The planar car with grip adds the shift of the balance (b, h):
                     k = k_m + (dt/db (x - b) + dt/dh (z - h)) / m
+    seams       CAD files leave hairline cracks between faces. What is seen through them from d away is
+                the part of the winding number that is not whole: w / (2 pi d) for a crack of width w,
+                about 1/4 beside any real hole. It follows from the open edges alone, because a surface
+                on the same edges changes it by whole numbers only. Cracks are accepted, holes are not
+
+Without a file it is your own car, as weighed (models/car.py). pockets.py says what a cutter can reach.
 
 The rules state one wall thickness only, 3.0 mm round the chamber. `wall` for axles and skin is
 assumed. Nothing here knows about strength: UNKNOWN lists what a real body needs besides.
@@ -25,6 +31,8 @@ from pathlib import Path
 
 import numpy as np
 from scipy.ndimage import binary_erosion, distance_transform_edt, label
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from .. import plausible
@@ -34,12 +42,16 @@ from ..analysis.sensitivity import sensitivities
 from ..models import paper
 from .car import analyse, engine_car, vehicle_chassis
 from .design import paint
+from .mesh import _edge_table
 from .report import _pairs
 from .rules import CARGO, cargo_spare
 from .voxel import voxelise
 
 CHAMBER_WALL = 3.0e-3       # m, T5.5
 AXLE_RADIUS = 1.5e-3        # m, assumed where the file has no axles
+HAIRLINE = 0.05e-3          # m, a tenth of a cell: a wider gap is a hole
+NEAR = 0.25e-3              # m, from where the gaps are looked at
+UNSURE = 0.01               # share of the volume that the seams may leave open
 AIR, SPARE, CARGO_CELL, WALL_CELL, SEAT_CELL = range(5)
 
 UNKNOWN = ("strength: bending of the foam, the 2 kg and 300 g halo tests (T4.4.5, T4.4.6), 300 g on each guide and wheel (T6.3, T7.13), the finish-line brake",
@@ -57,6 +69,18 @@ class Zone:
     inside: float               # m3 of it deeper than the wall under today's outside
     centre: np.ndarray          # m
     worth: float | None = None  # ms saved per gram
+
+
+@dataclass(frozen=True)
+class Seams:
+    """The edges at which a surface does not close."""
+
+    edges: int
+    length: float               # m, both sides of every crack
+    width: float                # m, of the widest, as a crack
+    volume: float               # m3 that they leave open, at most
+    place: np.ndarray           # m, the widest
+    across: float               # m, from end to end of the hole or crack there
 
 
 @dataclass(frozen=True)
@@ -122,15 +146,19 @@ def lightest(geometry, wall=3e-3, cell=0.5e-3, worth=None):
     body, chamber = next(b for b in geometry.bodies if b.role == "body"), geometry.chamber
     if chamber is None:
         raise ValueError("No cartridge chamber was found in this model, so what must stay round it is unknown.")
-    if not body.closed:
-        raise ValueError("The body's surface has holes, so its inside and its mass are unknown. Repair the file first.")
+    cracks, notes = seams(body.mesh), []
+    if cracks is not None:
+        if cracks.width > HAIRLINE or cracks.volume > UNSURE * body.moments.volume:
+            raise ValueError("The body's surface has holes, so its inside and its mass are unknown. The widest is {:.3g} mm across, at x {:.1f}, y {:.1f}, z {:.1f} mm. "
+                             "Repair the file first.".format(1e3 * cracks.across, *1e3 * cracks.place))
+        notes.append(f"The body's surface has {cracks.edges} open edges, {1e3 * cracks.length:.2g} mm in all: hairline seams, not holes. "
+                     f"They leave at most {100 * cracks.volume / body.moments.volume:.1g} % of its volume open.")
     low, high = body.mesh.bounds
     before, half = int(np.ceil(-low[0] / cell)) + 1, int(np.ceil(max(high[1], -low[1]) / cell)) + 1
     origin = np.array([-before * cell, -half * cell, low[2] - cell])
     shape = (before + int(np.ceil(high[0] / cell)) + 1, 2 * half, int(np.ceil((high[2] - low[2]) / cell)) + 2)
     solid = voxelise(body.mesh, cell, origin, shape).solid
     x, y, z = (origin[k] + (np.arange(shape[k]) + 0.5) * cell for k in range(3))
-    notes = []
 
     away, inside = _from_cylinder(x, y, z, chamber.closed, chamber.direction, chamber.depth, chamber.diameter / 2)
     void = inside & (away <= 0)
@@ -142,7 +170,7 @@ def lightest(geometry, wall=3e-3, cell=0.5e-3, worth=None):
         seats |= (gap > 0) & (gap <= wall)
     seats &= solid
     # Beside a part that touches the body there is no outside.
-    outside = ~(voxelise(geometry.fixed, cell, origin, shape).solid | void)
+    outside = ~(solid | other_parts(geometry, cell, origin, shape) | void)
     skin = solid & (distance_transform_edt(~outside) * cell - cell / 2 < wall)
 
     spare = cargo_spare(solid[before:before + int(geometry.wheelbase / cell)], cell)
@@ -166,6 +194,57 @@ def lightest(geometry, wall=3e-3, cell=0.5e-3, worth=None):
                     float(must_stay.sum()) * cell ** 3, float(same_shape.sum()) * cell ** 3, _joints(must_stay, cell) * wall ** 2,
                     _zones(solid & ~must_stay, skin, x, y, z, (front, under), chamber, cell, worth), body.density,
                     None if None in others else sum(others), notes)
+
+
+def other_parts(geometry, cell, origin, shape):
+    """The cells of everything else that does not turn. One part at a time: all of a detailed car at once needs gigabytes."""
+    solid = np.zeros(shape, dtype=bool)
+    for part in geometry.bodies:
+        if part.role not in ("body", "cartridge", "wheel") and len(part.mesh.faces) > 10:         # smaller ones are splinters of the export
+            solid |= voxelise(part.mesh, cell, origin, shape).solid
+    return solid
+
+
+def seams(mesh):
+    """Seams of a mesh, or None if every edge is used as often in one direction as in the other."""
+    edge, face, forward, low, high, _ = _edge_table(mesh.faces)
+    first = np.unique(edge, return_index=True)[1]
+    spare = np.bincount(edge, np.where(forward, 1, -1)).astype(np.int64)
+    first, times = first[spare != 0], spare[spare != 0]
+    if not len(first):
+        return None
+    a, b = np.where(times > 0, low[first], high[first]), np.where(times > 0, high[first], low[first])
+    start, end = mesh.vertices[a], mesh.vertices[b]
+    out = mesh.area_vectors[face[first]]
+    flat = np.linalg.norm(out, axis=1) < 1e-20
+    out[flat] = np.cross(end - start, (0.36, 0.48, 0.80))[flat]
+    out /= np.linalg.norm(out, axis=1, keepdims=True)
+    points = np.concatenate([start + t * (end - start) + side * NEAR * out for t in (1 / 6, 1 / 2, 5 / 6) for side in (1, -1)])
+    part = np.abs(_fraction(points, start, end, np.abs(times))).reshape(6, -1).max(axis=0)
+    lengths = np.linalg.norm(end - start, axis=1) * np.abs(times)
+    group = connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=(len(mesh.vertices),) * 2), directed=False)[1][a]
+    each = np.bincount(group, lengths)
+    # No loop of length L needs more than L^2 / 4 pi to close it, and none that passed as a crack more than its length times HAIRLINE.
+    open_area = np.minimum(each ** 2 / (4 * np.pi), each * HAIRLINE).sum()
+    reach = np.linalg.norm(start - np.mean(mesh.bounds, axis=0), axis=1).max()          # moments() measures the volume from there
+    worst = int(np.argmax(part))
+    there = start[group == group[worst]]
+    return Seams(len(first), float(lengths.sum()), float(2 * np.pi * NEAR * part[worst]), float(open_area * reach / 3), start[worst],
+                 float(np.linalg.norm(np.ptp(there, axis=0))))
+
+
+def _fraction(points, start, end, times, batch=2_000_000):
+    """How far the winding number about each point is from a whole number: solid angles of a cone on the open edges."""
+    tip = start.mean(axis=0) + (0.137e-3, 0.211e-3, 0.173e-3)       # off every plane that a car is drawn on
+    found = []
+    for some in np.array_split(points, len(points) * len(start) // batch + 1):
+        a, b, c = (corner - some[:, None] for corner in (start[None], end[None], tip[None, None]))
+        la, lb, lc = (np.linalg.norm(side, axis=2) for side in (a, b, c))
+        top = (a * np.cross(b, c)).sum(axis=2)
+        bottom = la * lb * lc + (a * b).sum(axis=2) * lc + (b * c).sum(axis=2) * la + (c * a).sum(axis=2) * lb
+        winding = (np.arctan2(top, bottom) * times).sum(axis=1) / (2 * np.pi)
+        found.append(winding - np.round(winding))
+    return np.concatenate(found)
 
 
 def _from_cylinder(x, y, z, start, direction, length, radius):
@@ -332,8 +411,11 @@ def describe(geometry, found, value=None, saving=None):
 
 
 def main(argv=None):
+    from ..models.car import CAR, weigh
+    from . import pockets
+    from .own import own_car
     parser = argparse.ArgumentParser(prog="sim4stem lightest", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("file", help="STL or OBJ of the assembled car, wheels as separate bodies")
+    parser.add_argument("file", nargs="?", help="STL or OBJ of the assembled car, wheels as separate bodies; your own car, as weighed, if none is given")
     parser.add_argument("--unit", choices=["mm", "cm", "in", "m"])
     parser.add_argument("--density", action="append", metavar="NAME=G_PER_CM3", help="by body name or role (wheel, axle, body, part, *)")
     parser.add_argument("--weighed", action="append", metavar="NAME=G", help="mass of one such body on the scales")
@@ -342,15 +424,24 @@ def main(argv=None):
     parser.add_argument("--incline", type=float, help="grade at which it starts to roll, percent")
     parser.add_argument("--picture", type=Path, metavar="PNG", help="also draw what must stay inside a ghost of the body (needs a Mac's GPU)")
     given = parser.parse_args(argv)
+    if given.file is None and (given.unit or given.density or given.weighed):
+        parser.error("--unit, --density and --weighed belong to a file. Your own car takes its weights from models/car.py.")
     try:
-        car = analyse(given.file, given.unit, _pairs(given.density), _pairs(given.weighed))
+        if given.file is None:
+            car = weigh(own_car())
+            given.drag, given.incline = (own if value is None else value for value, own in ((given.drag, CAR.drag_ref_n), (given.incline, CAR.incline_percent)))
+        else:
+            car = analyse(given.file, given.unit, _pairs(given.density), _pairs(given.weighed))
         timed = given.drag is not None and given.incline is not None and car.mass_properties is not None and car.chamber is not None
         value = worth(car, given.drag, given.incline) if timed else None
         found = lightest(car, 1e-3 * given.wall, worth=value)
         saving = gained(car, given.drag, given.incline, 1e3 * found.useful) if timed else None
-    except ValueError as problem:
+        reached = pockets.pockets(car, found, worth=value) if found.total is not None else []
+    except (ValueError, FileNotFoundError) as problem:
         parser.error(str(problem))
     print(describe(car, found, value, saving))
+    if found.total is not None:
+        print(pockets.describe(car, found, reached))
     if not timed:
         print("\nNo times: they need the mass of every body, --drag and --incline.")
     if given.picture:
