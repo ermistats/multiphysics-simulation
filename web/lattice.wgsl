@@ -202,7 +202,7 @@ fn collide(f: ptr<function, array<f32, 27>>, tau0: f32) {
     let xxzz = (xx * zz + (xx + zz - excess / 3) / 3 + 2 * xz * xz) * inverse - A * (dx + dz);
     let yyzz = (yy * zz + (yy + zz - excess / 3) / 3 + 2 * yz * yz) * inverse - A * (dy + dz);
     (*f)[0] = excess;
-    (*f)[9] = 0.5 * force.x; (*f)[3] = 0.5 * force.y; (*f)[1] = 0.5 * force.z;
+    (*f)[9] += force.x; (*f)[3] += force.y; (*f)[1] += force.z;      // from -F/2 to F/2, added so that rounding does not push the air
     (*f)[18] = xx; (*f)[6] = yy; (*f)[2] = zz; (*f)[12] = xy; (*f)[10] = xz; (*f)[4] = yz;
     (*f)[13] = xyz;
     (*f)[21] = xxy; (*f)[5] = yzz; (*f)[19] = xxz; (*f)[7] = yyz; (*f)[15] = xyy; (*f)[11] = xzz;
