@@ -1,12 +1,18 @@
 # © 2026 Ermis Tatsis. All rights reserved.
 """One look for every chart: dark surface, thin marks, text in text colours only."""
 
+from pathlib import Path
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
 
 SURFACE, INK, QUIET, GRID = "#191919", "#efefef", "#9c9c9c", "#333333"
 BLUE, ORANGE, AQUA, YELLOW = "#338ced", "#e76624", "#00a888", "#d28e05"      # fixed order, checked for colour blindness
+
+BLUES = LinearSegmentedColormap.from_list("speed", ["#0e3d7e", "#1b64be", "#338ced", "#84b9f3", "#e8f3ff"])
+CACHE = Path("out")            # runs that a picture was drawn from; git ignores it
 
 plt.rcParams.update({
     "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE, "figure.dpi": 160,

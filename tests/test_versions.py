@@ -14,7 +14,8 @@ from scipy.spatial.transform import Rotation
 
 from sim4stem.cli import main
 from sim4stem.dynamics.trajectory import Car
-from sim4stem.geometry import car as cars, lightest, measure, testcar, versions
+from sim4stem.geometry import car as cars, lightest, measure, versions
+import known_solids
 from sim4stem.geometry.distance import Surface, patches
 from sim4stem.geometry.mesh import Mesh, inside, merged, write_stl
 from sim4stem.geometry.voxel import coverage
@@ -25,7 +26,7 @@ REDESIGN = {"deck": 46.0, "pod_half_width": 29.0, "rim": 0.7}
 
 
 def built(**changes):
-    return testcar.build(replace(testcar.Shape(), **changes))
+    return known_solids.build(replace(known_solids.Shape(), **changes))
 
 
 def analysed(model, density=DENSITY, unit="m"):
@@ -80,7 +81,7 @@ def seconds(car):
 # --- distance -----------------------------------------------------------------------------
 
 def test_distance_to_a_box_is_the_closed_form():
-    box, _ = testcar.loft([(0, 1, 0, 3), (4, 1, 0, 3)])
+    box, _ = known_solids.loft([(0, 1, 0, 3), (4, 1, 0, 3)])
     points = np.random.default_rng(0).uniform((-3, -4, -3), (7, 4, 6), (4000, 3))
     over = np.abs(points - (2, 0, 1.5)) - (2, 1, 1.5)
     exact = np.linalg.norm(np.maximum(over, 0), axis=1) + np.minimum(over.max(axis=1), 0)
@@ -107,7 +108,7 @@ def test_distance_to_thin_and_hollow_parts(model, name):
 
 def test_the_side_is_right_behind_a_knife_edge():
     """A blade of 6 degrees: from points round its edge the nearer face alone would often give the wrong side."""
-    blade, _ = testcar.loft([(0, 10, -1e-9, 1e-9), (10, 10, -0.5, 0.5)])
+    blade, _ = known_solids.loft([(0, 10, -1e-9, 1e-9), (10, 10, -0.5, 0.5)])
     angle = np.linspace(0.5 * np.pi, 1.5 * np.pi, 41)[1:-1]
     around = np.column_stack([0.3 * np.cos(angle), np.linspace(-5, 5, 39), 0.3 * np.sin(angle)])
     distance, spot = Surface(blade, 1.0).nearest(around)
@@ -136,7 +137,7 @@ def test_patches_are_small_and_cover_the_surface(model):
 def test_coverage_measures_a_plate_thinner_than_a_cell(axis):
     low, high = np.full(3, -3.0), np.full(3, 3.0)
     low[axis], high[axis] = 0.93, 1.13                      # 0.2 thick, over the border between two cells of 0.5
-    plate, _ = testcar.loft([(low[0], (high[1] - low[1]) / 2, low[2], high[2]), (high[0], (high[1] - low[1]) / 2, low[2], high[2])])
+    plate, _ = known_solids.loft([(low[0], (high[1] - low[1]) / 2, low[2], high[2]), (high[0], (high[1] - low[1]) / 2, low[2], high[2])])
     plate = plate.placed(offset=(0, (low[1] + high[1]) / 2, 0))
     share = np.moveaxis(coverage(plate, 0.5, (-2.0, -2.0, -2.0), (8, 9, 10), axis), axis, 0)
     assert share[5] == pytest.approx(0.14, abs=1e-6) and share[6] == pytest.approx(0.26, abs=1e-6)
@@ -301,8 +302,8 @@ def test_a_raised_wing_has_moved_and_only_the_balance_notices(model, old, worth)
 
 def test_a_shifted_box_with_a_new_hollow_did_not_only_move():
     """A 1 mm hollow in the middle of 10 mm takes 0.1 % of the volume and only 0.001 % of the second moments."""
-    box, _ = testcar.loft([(-5, 5, -5, 5), (5, 5, -5, 5)])
-    hollow, _ = testcar.loft([(-0.5, 0.5, -0.5, 0.5), (0.5, 0.5, -0.5, 0.5)])
+    box, _ = known_solids.loft([(-5, 5, -5, 5), (5, 5, -5, 5)])
+    hollow, _ = known_solids.loft([(-0.5, 0.5, -0.5, 0.5), (0.5, 0.5, -0.5, 0.5)])
 
     def body(mesh):
         mesh = mesh.placed(scale=1e-3)
@@ -422,7 +423,7 @@ def test_wheels_of_another_size_are_one_part(model, old):
 
 def test_two_different_cars_are_refused(model, old):
     pieces = parts_of(model.mesh)
-    block, _ = testcar.loft([(-0.050, 0.030, 0.050, 0.120), (0.156, 0.030, 0.050, 0.120)])
+    block, _ = known_solids.loft([(-0.050, 0.030, 0.050, 0.120), (0.156, 0.030, 0.050, 0.120)])
     pieces["body"] = Mesh(block.vertices, block.faces, names=("body",))
     with pytest.raises(ValueError, match="not two versions of one car"):
         versions.compare(old, analysed(merged(pieces.values())))

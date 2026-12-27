@@ -1,11 +1,12 @@
 # © 2026 Ermis Tatsis. All rights reserved.
-"""Write the two data files of the browser wind tunnel, from the repository's root:
+"""Write the data files of the browser wind tunnel, from the repository's root:
 
-    PYTHONPATH=src .venv/bin/python web/export.py testcar       testcar.json, the generated test car as solid cells
-    PYTHONPATH=src .venv/bin/python web/export.py reference     reference.json, what the Metal solver gives (needs a GPU)
+    PYTHONPATH=src .venv/bin/python web/export.py car           private/car.json, your own car as solid cells. Git ignores it
+    PYTHONPATH=src .venv/bin/python web/export.py block         check.json, a block on wheels for check.html
+    PYTHONPATH=src .venv/bin/python web/export.py reference     reference.json, what the Metal solver gives for the block (needs a GPU)
 
 The mask is `CarGeometry.flow_grid`, packed to bits and compressed; 0.5 mm cells serve every
-resolution of the page. The reference is the test car on 3 mm cells from uniform wind without
+resolution of the page. The reference is the block on 3 mm cells from uniform wind without
 noise, with 32-bit storage: check.html repeats it and shows the differences.
 """
 
@@ -26,19 +27,28 @@ def _text(array):
     return base64.b64encode(zlib.compress(np.ascontiguousarray(array).tobytes(), 9)).decode()
 
 
-def testcar():
-    from sim4stem.geometry import car as cars, testcar as generated
-    geometry = cars.analyse(generated.build().mesh, unit="m")
+def packed(geometry):
     voxels, wheels = geometry.flow_grid(CELL)
-    chamber = geometry.chamber
-    end = chamber.opening - voxels.origin
+    end = geometry.chamber.opening - voxels.origin
     return {"cell": CELL, "shape": voxels.solid.shape, "wheels": [{k: round(v, 9) for k, v in w.items()} for w in wheels],
             "cartridge": [round(float(v), 6) for v in end],         # where it leaves the body, for its paint
             "mask": _text(np.packbits(voxels.solid))}
 
 
+def car():
+    from sim4stem.geometry.own import own_car
+    return packed(own_car())
+
+
+def block():
+    sys.path.insert(0, str(HERE.parent / "tests"))
+    import known_solids
+    from sim4stem.geometry.car import analyse
+    return packed(analyse(known_solids.build().mesh, unit="m"))
+
+
 def wind(car):
-    """The Metal wind tunnel round the shipped car, started without noise."""
+    """The Metal wind tunnel round the block, started without noise."""
     from sim4stem.cfd.shapes import Wheel
     from sim4stem.cfd.tunnel import WindTunnel
     bits = np.frombuffer(zlib.decompress(base64.b64decode(car["mask"])), np.uint8)
@@ -58,8 +68,10 @@ def reference(car):
 
 
 if __name__ == "__main__":
+    made = {"car": car, "block": block, "reference": lambda: reference(json.loads((HERE / "check.json").read_text()))}
+    where = {"car": HERE / "private" / "car.json", "block": HERE / "check.json", "reference": HERE / "reference.json"}
     what = sys.argv[1] if len(sys.argv) > 1 else ""
-    if what not in ("testcar", "reference"):
+    if what not in made:
         raise SystemExit(__doc__)
-    made = testcar() if what == "testcar" else reference(json.loads((HERE / "testcar.json").read_text()))
-    (HERE / f"{what}.json").write_text(json.dumps(made, separators=(",", ":")) + "\n")
+    where[what].parent.mkdir(exist_ok=True)
+    where[what].write_text(json.dumps(made[what](), separators=(",", ":")) + "\n")

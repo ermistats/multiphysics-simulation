@@ -1,9 +1,13 @@
 """The pictures are measurements too: the vortex finder and the ray tracer against exact cases."""
 
+from dataclasses import replace
+
+import known_solids
 import numpy as np
 import pytest
 
 from sim4stem.figures.flow import Field
+from sim4stem.geometry import car as cars
 
 try:
     import Metal
@@ -75,12 +79,16 @@ def pixel(image, view, point):
     return image[int((1 - over) / 2 * high), int((1 + across) / 2 * wide)]
 
 
+def block(**changes):
+    return cars.analyse(known_solids.build(replace(known_solids.Shape(), **changes)).mesh, unit="m", density={"body": 0.19, "wheel": 1.15, "axle": 1.6, "*": 1.0})
+
+
 @pytest.mark.gpu
 @pytest.mark.skipif(not GPU, reason="needs a Metal GPU")
 def test_a_redesign_is_blue_where_it_shrank_and_red_where_it_grew():
     from sim4stem.figures import render, shape
     from sim4stem.geometry import versions
-    high, low_deck, view, cell = shape._test_car(), shape._test_car(deck=45.0), render.camera(*shape.VIEWS[0]), 0.6e-3
+    high, low_deck, view, cell = block(), block(deck=45.0), render.camera(*shape.VIEWS[0]), 0.6e-3
     spots = []
     for old, new, deck in ((high, low_deck, 45.0), (low_deck, high, 47.0)):
         found, corner = versions.compare(old, new, size=3e-3), shape._corner(new, cell)
@@ -97,7 +105,7 @@ def test_a_redesign_is_blue_where_it_shrank_and_red_where_it_grew():
 def test_what_must_stay_is_drawn_in_its_place():
     from sim4stem.figures import render, shape
     from sim4stem.geometry import lightest
-    geometry = shape._test_car()
+    geometry = block()
     found = lightest.lightest(geometry, cell=0.6e-3)
     shell, air, low, cell = shape._core(geometry, found)
     corner = shape._corner(geometry, found.cell)

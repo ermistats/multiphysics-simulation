@@ -80,13 +80,16 @@ def merged(meshes):
 # --- files --------------------------------------------------------------------------------
 
 def read(path):
-    """An STL (binary or ASCII) or OBJ file, welded, in the file's own unit."""
+    """An STL (binary or ASCII) or OBJ file, welded, in the file's own unit; or a Blender file, in metres."""
     path = Path(path)
+    if path.suffix.lower() == ".blend":
+        from .blend import load
+        return load(path)
     data = path.read_bytes()
     if path.suffix.lower() == ".obj":
         return weld(*_read_obj(data.decode("utf-8", "replace")))
     if path.suffix.lower() != ".stl":
-        raise ValueError(f"{path.name}: only STL and OBJ meshes can be read. Export the assembly as STL.")
+        raise ValueError(f"{path.name}: only STL, OBJ and Blender files can be read. Export the assembly as STL.")
     return weld(*_read_stl(data, path.name))
 
 

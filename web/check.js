@@ -2,7 +2,7 @@
 // The WGSL kernels against the Metal solver and against flows with a known answer (cfd/validation.py).
 import { Lattice, pack } from './lattice.js';
 import { distances, tunnel } from './tunnel.js';
-import { inflate, testCar } from './mask.js';
+import { inflate, checkBlock } from './mask.js';
 import { openGpu } from './gpu.js';
 
 const BOX = Array(6).fill('periodic');
@@ -16,9 +16,9 @@ async function run(lattice, steps, withForce = false, batch = 50) {
     }
 }
 
-// The shipped car and grid from uniform wind, as in export.py: force history and sampled field.
+// The block on wheels and its grid from uniform wind, as in export.py: force history and sampled field.
 export async function againstMetal(gpu, half, reference, extra = {}) {
-    const car = await testCar();
+    const car = await checkBlock();
     const spec = tunnel(car, distances(car), reference.coarsen, car.wheels, { noise: 0 });
     const lattice = await Lattice.make(gpu.device, { ...spec, ...extra }, half);
     lattice.reset();
@@ -100,7 +100,7 @@ async function main(tell, row) {
         const { force, field, spec } = await againstMetal(gpu, half, reference);
         if (String(spec.shape) !== String(reference.shape)) return tell('The grid differs from the reference.');
         const last = force.length - 1, area = push => `${(1e4 * push * spec.cell ** 2 / (0.5 * u * u)).toFixed(3)} cm²`, mine = force[last][0], theirs = reference.force[last][0];
-        row(`Drag area of the test car after ${reference.steps} steps, ${name}`, area(mine), area(theirs), percent(mine / theirs - 1, 4));
+        row(`Drag area of the block after ${reference.steps} steps, ${name}`, area(mine), area(theirs), percent(mine / theirs - 1, 4));
         const here = sampled(field, spec.shape, reference.stride), wrong = here.map((v, i) => v - held[i]).filter((_, i) => i % 4 < 3);
         row(`Air speed at ${held.length / 4} points, ${name}`, `largest difference`, '0', `${percent(Math.max(...wrong.map(Math.abs)) / u, 4)} of the car's speed`);
     }

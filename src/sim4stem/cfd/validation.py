@@ -2,7 +2,7 @@
 """The checks behind the claims in docs/ideas/cfd.md. Run one with
 
     python -m sim4stem.cfd.validation analytic | sphere | cube | ahmed | wheel | cars | storage | speed
-    python -m sim4stem.cfd.validation seams | nested-sphere | nested-ahmed | nested-wheel | test-car
+    python -m sim4stem.cfd.validation seams | nested-sphere | nested-ahmed | nested-wheel | car
     python -m sim4stem.cfd.validation yaw | nested-yaw | plate | base-jet | blowing | jet
 
 Published values used (what was opened to read them is listed in docs/ideas/cfd.md):
@@ -24,7 +24,7 @@ import time
 
 import numpy as np
 
-from ..geometry import testcar
+from ..geometry.own import own_car
 from ..geometry.car import analyse
 from . import shapes, yaw
 from .lattice import Lattice, Wall
@@ -284,7 +284,7 @@ def plate(cells, area_ratio=69.5, coarsen=2, box=1.0, lattice_speed=0.04):
 
 
 def jet_car(cell, area_cm2, width_mm, lattice_speed, coarsen=2, lengths=24, warm_up=4, **settings):
-    """The test car blowing at C = `area_cm2` (cfd/jet.py): (tunnel, reading, CdA in cm2 with the cartridge's end counted as wall).
+    """Your car blowing at C = `area_cm2` (cfd/jet.py): (tunnel, reading, CdA in cm2 with the cartridge's end counted as wall).
 
     Three things that a run without a jet does not need. The tunnel is wider, for the air that the jet draws in.
     The end is counted at the pressure of the body's rear face, because the wall beside the nozzle feels the
@@ -292,7 +292,7 @@ def jet_car(cell, area_cm2, width_mm, lattice_speed, coarsen=2, lengths=24, warm
     compare only runs with the same one. Average over 20 lengths or more: starting after 3 instead of 4 and
     keeping 5 read the drag without a jet 0.6 cm2 too high.
     """
-    geometry = analyse(testcar.build().mesh, unit="m")
+    geometry = own_car()
     voxels, wheels = geometry.flow_grid(cell / coarsen)
     axle, middle, height = wheels[0]["x"], 0.5 * voxels.solid.shape[1] * voxels.cell, float(geometry.chamber.closed[2])
     nozzle = shapes.Jet(axle + float(geometry.chamber.cartridge_end[0]), middle, height, 0.5e-3 * width_mm, 1e-4 * area_cm2, face=11e-3)
@@ -300,18 +300,19 @@ def jet_car(cell, area_cm2, width_mm, lattice_speed, coarsen=2, lengths=24, warm
                           **{"wraps": ((0.08, 0.35, 0.1, 0.1), (0.25, 0.9, 0.3, 0.3), (0.8, 2.0, 0.8, 0.8)), "margins": (1.6, 4.0, 1.8, 1.8), **settings})
     r = tunnel.run(lengths, warm_up)
     x, y, z = r.points.T
-    rear = (np.abs(x - axle - 0.157) < 0.75 * cell) & (np.maximum(np.abs(y - middle), np.abs(z - height)) < 13.5e-3)
+    rim = geometry.chamber.diameter / 2 + 3e-3               # the ring of body round the cartridge, 3 mm wide by the rules
+    rear = (np.abs(x - axle - geometry.chamber.opening[0]) < 0.75 * cell) & (np.hypot(y - middle, z - height) < rim)
     straight = rear & (np.abs(y / cell % 1 - 0.5) < 0.1) & (np.abs(z / cell % 1 - 0.5) < 0.1)      # one link per cell of the face
     pressure = r.load[rear, 0].sum() / (straight.sum() * cell ** 2) / (0.5 * tunnel.density * tunnel.speed ** 2)
     return tunnel, r, 1e4 * (r.drag_area + pressure * tunnel.end)
 
 
-def test_car(cell, coarsen=2, lengths=16, warm_up=7, shape=None, turning=0.0, **settings):
-    """The plain car of geometry/testcar.py with a cartridge in it, at 20 m/s on a moving road.
+def car_run(cell, coarsen=2, lengths=16, warm_up=7, turning=0.0, **settings):
+    """Your car (geometry/own.py) with a cartridge in it, at 20 m/s on a moving road.
 
     Moments are about the middle of the road, yaw.ABOUT_MM behind the front axle. `turning` bends the car (yaw.bent).
     """
-    geometry = analyse(testcar.build(shape or testcar.Shape()).mesh, unit="m")
+    geometry = own_car()
     voxels, wheels = geometry.flow_grid(cell / coarsen)
     solid, wheels = voxels.solid, [shapes.Wheel(**w) for w in wheels]
     about = wheels[0].x + 1e-3 * yaw.ABOUT_MM
@@ -319,9 +320,6 @@ def test_car(cell, coarsen=2, lengths=16, warm_up=7, shape=None, turning=0.0, **
         solid, wheels = yaw.bent(solid, voxels.cell, wheels, turning, about)
     tunnel = NestedTunnel(solid, voxels.cell, coarsen, wheels=wheels, **{"half_storage": True, **settings})
     return tunnel, tunnel.run(lengths, warm_up, (about, 0.5 * solid.shape[1] * voxels.cell, 0.0))
-
-
-test_car.__test__ = False           # not a pytest case
 
 
 def wheel(cells, rolling, reynolds=5.3e5, coarsen=3, lengths=20, warm_up=8, nested=False, **settings):
@@ -446,21 +444,21 @@ def main(what):
                 started = time.time()
                 _row(f"{'rolling' if rolling else 'still'} wheel, Re {reynolds:g}, 60 cells",
                      *wheel(60, rolling, reynolds, nested=True, half_storage=True), 0.46, started)
-    elif what == "test-car":
+    elif what == "car":
         for cell in (2e-3, 1e-3):
             started = time.time()
-            _row(f"test car, {cell * 1e3:g} mm (CdA cm2)", *test_car(cell), 1e-4, started)
+            _row(f"your car, {cell * 1e3:g} mm (CdA cm2)", *car_run(cell), 1e-4, started)
     elif what == "yaw":
         for cell, angles in ((1.5e-3, (0, 3, -3, 6, -6)), (1e-3, (0, 3, -3, 6, -6))):
             rows = []
             for angle in angles:
-                _, r = test_car(cell, yaw_deg=float(angle))
+                _, r = car_run(cell, yaw_deg=float(angle))
                 rows.append((angle, 1e4 * r.drag_area, 1e4 * r.drag_area_error, 1e4 * r.side_area, 1e4 * r.side_area_error,
                              1e6 * r.yaw_volume, 1e6 * r.yaw_volume_error))
                 print(f"{cell * 1e3:g} mm, ({', '.join(f'{value:.2f}' for value in rows[-1])}),", flush=True)
             turned = []
             for rate in (0.6, -0.6):
-                r = test_car(cell, coarsen=4, turning=rate, yaw_deg=0.0)[1]
+                r = car_run(cell, coarsen=4, turning=rate, yaw_deg=0.0)[1]
                 turned.append((rate, 1e6 * r.yaw_volume, 1e6 * r.yaw_volume_error))
                 print(f"{cell * 1e3:g} mm, bent, ({', '.join(f'{value:.2f}' for value in turned[-1])}),", flush=True)
             print("    yaw_damping_cm4 {:8.0f} +- {:.0f}".format(*yaw.damping(turned)))

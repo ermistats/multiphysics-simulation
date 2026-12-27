@@ -12,8 +12,7 @@ from ..mechanics import body, study
 from ..mechanics.resistance import TestedWheel
 from ..mechanics.tether import Line
 from ..models import paper
-from .air import BLUES, CACHE
-from .style import AQUA, BLUE, GRID, INK, ORANGE, QUIET, SURFACE, YELLOW, head, plt, save
+from .style import AQUA, BLUE, BLUES, CACHE, GRID, INK, ORANGE, QUIET, SURFACE, YELLOW, head, plt, save
 
 
 def yaw(folder):
@@ -22,7 +21,7 @@ def yaw(folder):
     found = slanted.fit(slanted.READINGS)[0]
     figure = plt.figure(figsize=(10, 6.9))
     head(figure, "A car that points off its path",
-         "Above: computed on the generated test car in 1 mm cells. Below: car A of the paper with that air on it. Grip, balance and misalignment are assumed.")
+         "Above: computed on a generated car in 1 mm cells. Below: car A of the paper with that air on it. Grip, balance and misalignment are assumed.")
     fine = np.linspace(-7, 7, 2)
     for left, values, error, slope, zero, title in (
             (0.065, side, side_error, found["side_area_cm2"], found["side_zero_cm2"], "Side force over dynamic pressure, cm²"),
@@ -87,7 +86,7 @@ def jet(folder):
     long, high = cuts[0][0].shape
     tall = 4.75 + 2 * (panel := 9.2 / long) * high
     figure = plt.figure(figsize=(10, tall))
-    head(figure, "Drag with the jet on", "Average air speed through the middle of the generated test car. Dark air is dragged along by the car, "
+    head(figure, "Drag with the jet on", "Average air speed through the middle of the car. Dark air is dragged along by the car, "
          "light air moves past it at full speed.")
     titles = "Jet off", "Jet on, 5 N at 19 m/s, as a wider and slower jet of air with the same push. Orange is faster than 1.3 times the car"
     for k, (title, (speed, solid)) in enumerate(zip(titles, cuts)):

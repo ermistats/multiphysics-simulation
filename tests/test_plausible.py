@@ -6,7 +6,8 @@ from sim4stem import plausible
 from sim4stem.analysis import ensemble
 from sim4stem.analysis.improve import Change, improve
 from sim4stem.cli import main
-from sim4stem.geometry import car as cars, testcar
+from sim4stem.geometry import car as cars
+import known_solids
 from sim4stem.models import paper
 
 
@@ -30,7 +31,7 @@ def test_unusual_inputs_get_a_note(words, capsys):
 
 
 def analyse(**given):
-    return cars.analyse(testcar.build().mesh, unit="m", **given)
+    return cars.analyse(known_solids.build().mesh, unit="m", **given)
 
 
 def test_weighed_parts_are_checked():

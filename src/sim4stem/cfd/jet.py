@@ -22,7 +22,7 @@ while it is slow against the car the drag it adds is the product of both speeds,
 
     D_jet = k sqrt(q T)      or      CdA(on) - CdA(off) = k sqrt(C),    C = T / q,  q = rho v^2 / 2
 
-with one length k. The runs on the test car follow this from C = 60 to 630 cm2, and so do published measurements on a
+with one length k. The runs on a generated car follow this from C = 60 to 630 cm2, and so do published measurements on a
 cylinder with a jet in its flat base of area S: k = c sqrt(S). C falls from infinity at the start through 500 cm2
 half way through the thrust to zero.
 """
@@ -39,7 +39,7 @@ from ..dynamics import trajectory
 # leaves with more than the air's pressure starts to mix further back and pulls three times less than the same push
 # at a lower speed. The cartridge's jet is choked, at 50 bar where his had up to 4.6.
 PUBLISHED = {"choked": 0.06, "subsonic": 0.165}
-BASE_CM2 = 26 * 26e-2                                   # the flat back of the test car round the cartridge
+BASE_CM2 = 26 * 26e-2                                   # the flat back of that car round the cartridge
 RANGE_CM = tuple(c * BASE_CM2 ** 0.5 for c in PUBLISHED.values())
 
 # {(cells near the car in mm, width of the jet in mm): ((C, CdA added by the jet, its error), ...)}, all in cm2.

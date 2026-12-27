@@ -35,12 +35,12 @@ const wait = () => gpu.device.queue.onSubmittedWorkDone();
 // --- car and grid ---------------------------------------------------------------------------
 
 async function loadCar() {
-    say(file ? 'Reading the model...' : 'Loading the test car...');
+    say(file ? 'Reading the model...' : 'Loading your car...');
     const { car: read } = await ask('car', file ? { file: file.data, ...turns } : {});
     car = read;
     view.release(), view.setCar(car), view.home();
     const size = car.size.map(m => (1e3 * m).toFixed(0)).join(' x ');
-    $('car').textContent = !file ? 'Generated test car. It is no team\'s design.'
+    $('car').textContent = !file ? `Your car: ${size} mm.`
         : `${file.name}: ${size} mm, read in ${car.unit}. ${car.wheels.length ? 'Its four wheels were found and turn.' : 'No separate round wheels were found, so the wheels stand still.'}`
         + `${car.leaking ? ' The surface has holes; they were filled as well as possible.' : ''} Its lower end was taken as the front: swap it if that is wrong.`;
     if (car.unit) $('unit').value = car.unit;
@@ -299,7 +299,13 @@ async function begin() {
     gpu.device.lost.then(({ reason }) => { if (reason !== 'destroyed') running = false, say('The graphics chip stopped this page. Load it again, and choose larger cells if it happens twice.'); });
     view = await View.make(gpu, $('canvas'));
     controls();
-    await loadCar();
+    try {
+        await loadCar();
+    } catch (error) {
+        if (error.message !== 'no car') throw error;
+        $('car').textContent = 'No car is loaded yet.';
+        return say('Open an STL file of your car, or drop it here.');
+    }
     await build(COARSEN[0]);
     placed();
 }

@@ -56,7 +56,7 @@ export function distances({ solid, shape }, road = true) {
 }
 
 // The same mask with every wheel a solid disc. Real rims are thinner than the cells used here, and
-// would fall through the grid: at 3 mm it held a tenth of the test car's wheels.
+// would fall through the grid: at 3 mm it held a tenth of a car's wheels.
 export function withDiscs(mask) {
     const { shape: [nx, ny, nz], cell } = mask, solid = mask.solid.slice();
     for (const w of mask.wheels) for (let x = 0; x < nx; x++) for (let z = 0; z < nz; z++) {

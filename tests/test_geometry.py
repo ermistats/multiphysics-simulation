@@ -11,7 +11,8 @@ from scipy.spatial.transform import Rotation
 
 from sim4stem.dynamics.trajectory import GRAVITY, Car, race
 from sim4stem.geometry import car as cars
-from sim4stem.geometry import design, measure, report, rules, testcar, voxel
+from sim4stem.geometry import design, measure, report, rules, voxel
+import known_solids
 from sim4stem.geometry.mesh import Mesh, inside, merged, read, split, weld, write_stl
 from sim4stem.models import paper
 
@@ -22,7 +23,7 @@ DENSITY = {"body": 0.19, "wheel": 1.15, "axle": 1.6, "*": 1.0}      # g/cm3, ass
 
 def cube(low=(0, 0, 0), high=(1, 1, 1)):
     (x0, y0, z0), (x1, y1, z1) = low, high
-    mesh, _ = testcar.loft([(x0, (y1 - y0) / 2, z0, z1), (x1, (y1 - y0) / 2, z0, z1)])
+    mesh, _ = known_solids.loft([(x0, (y1 - y0) / 2, z0, z1), (x1, (y1 - y0) / 2, z0, z1)])
     return mesh.placed(offset=(0, (y0 + y1) / 2, 0))
 
 
@@ -33,7 +34,7 @@ def ball(radius=1.0, level=4):
 
 @pytest.fixture(scope="module")
 def model():
-    return testcar.build()
+    return known_solids.build()
 
 
 @pytest.fixture(scope="module")
@@ -177,7 +178,7 @@ def test_box_and_assembly():
     assert np.diag(tensor) == pytest.approx(210 / 12 * np.array([b * b + c * c, a * a + c * c, a * a + b * b]))
 
 
-def test_test_car_volumes(model):
+def test_volumes_of_the_block_car(model):
     for k, name in enumerate(model.mesh.names):
         part = measure.moments(model.mesh.part(model.mesh.labels == k))
         assert part.volume == pytest.approx(model.volume[name], rel=1e-12), name
@@ -190,7 +191,7 @@ def test_facets_cost_volume_and_inertia():
     inner, outer, width = 0.0125, 0.0142, 0.013
     profile = [(inner, 0), (outer, 0), (outer, width), (inner, width)]
     exact = np.pi / 2 * (outer ** 4 - inner ** 4) * width
-    error = [1 - testcar.ring(profile, n)[2] / exact for n in (32, 64, 128)]
+    error = [1 - known_solids.ring(profile, n)[2] / exact for n in (32, 64, 128)]
     assert error[0] / error[1] == pytest.approx(4, abs=0.05) and error[1] / error[2] == pytest.approx(4, abs=0.05)
     assert error[0] == pytest.approx(2 * (2 * np.pi / 32) ** 2 / 6, rel=0.02)     # twice the loss of volume, as the warning says
 
@@ -274,7 +275,7 @@ def test_flow_grid(analysed):
 # --- the car ------------------------------------------------------------------------------
 
 def test_wheels_and_chamber(model, analysed):
-    shape = testcar.Shape()
+    shape = known_solids.Shape()
     assert [(w.axle, w.side) for w in analysed.wheels] == [("front", "left"), ("front", "right"), ("rear", "left"), ("rear", "right")]
     for w in analysed.wheels:
         name = f"wheel {w.axle} {w.side}"
@@ -319,7 +320,7 @@ def test_tilted_chamber_and_unequal_wheels(model):
 
 
 def test_without_a_chamber_the_low_end_is_the_front(model):
-    solid, _ = testcar.loft([(-0.016, 0.009, 0.005, 0.022), (0.156, 0.013, 0.022, 0.048)])
+    solid, _ = known_solids.loft([(-0.016, 0.009, 0.005, 0.022), (0.156, 0.013, 0.022, 0.048)])
     others = model.mesh.part(model.mesh.labels != model.mesh.names.index("body"))
     turned = merged([solid, others]).placed(np.diag([-1.0, -1.0, 1.0]))
     found = cars.analyse(turned, unit="m")
@@ -330,10 +331,10 @@ def test_without_a_chamber_the_low_end_is_the_front(model):
 
 def test_solid_cartridge_and_bearing_are_recognised(model):
     def turned_about_x(profile):
-        mesh, _, _ = testcar.ring(profile, 64)
+        mesh, _, _ = known_solids.ring(profile, 64)
         return mesh.placed(np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]]))
     pack = turned_about_x([(0.001, 0), (0.009, 0), (0.009, 0.065), (0.001, 0.065)]).placed(offset=(0.107, 0, 0.035))
-    sleeve, _, _ = testcar.ring([(0.0032, 0.024), (0.0034, 0.024), (0.0034, 0.030), (0.0032, 0.030)], 64, (0, 0.0142))
+    sleeve, _, _ = known_solids.ring([(0.0032, 0.024), (0.0034, 0.024), (0.0034, 0.030), (0.0032, 0.030)], 64, (0, 0.0142))
     found = cars.analyse(merged([model.mesh, pack, sleeve]), unit="m", density=DENSITY)
     assert [b.role for b in found.bodies].count("cartridge") == 1
     assert found.chamber.depth == pytest.approx(0.050) and any("contains a cartridge" in w for w in found.warnings)
@@ -376,19 +377,19 @@ def test_axle_loads(analysed, angle):
 def test_material_behind_the_closed_end(tip):
     """A block with a bore 2 mm from its front face; a drill's tip goes `tip` mm deeper than the wall."""
     from sim4stem.geometry.mesh import Mesh, merged
-    block, volume = testcar.loft([(0, 20, 0, 60), (60, 20, 0, 60)])
-    bored, _ = testcar.bore(block, volume, 2.0 + tip, 9.1, 30.0, 96)
+    block, volume = known_solids.loft([(0, 20, 0, 60), (60, 20, 0, 60)])
+    bored, _ = known_solids.bore(block, volume, 2.0 + tip, 9.1, 30.0, 96)
     points = bored.vertices.copy()
     points[-1, 0] -= tip                                        # the middle of the closed end
     for mesh in (Mesh(points, bored.faces), Mesh(points, bored.faces).placed(np.diag([-1.0, -1.0, 1.0]))):
         mesh = mesh.placed(scale=1e-3)
         assert cars.chamber_end(mesh, cars.find_chamber(mesh)) == pytest.approx(2e-3, abs=2e-6)
-    lid, _ = testcar.loft([(-9, 20, 0, 60), (-7, 20, 0, 60)])   # a plate further on is not the end of the chamber
+    lid, _ = known_solids.loft([(-9, 20, 0, 60), (-7, 20, 0, 60)])   # a plate further on is not the end of the chamber
     mesh = merged([Mesh(points, bored.faces), lid]).placed(scale=1e-3)
     assert cars.chamber_end(mesh, cars.find_chamber(mesh)) == pytest.approx(2e-3, abs=2e-6)
 
 
-def test_rules_on_the_test_car(analysed):
+def test_rules_on_the_block_car(analysed):
     results = rules.check(analysed)
     assert [c.article for c in results if not c.inside] == []
 
@@ -399,7 +400,7 @@ def test_rules_on_the_test_car(analysed):
     ({"chamber_height": 29.0}, "T5.2", 29.0), ({"pod_half_width": 24.0}, "T4.2", -3.5),
 ])
 def test_rules_notice_each_change(change, article, value):
-    changed = cars.analyse(testcar.build(replace(testcar.Shape(), **change)).mesh, unit="m")
+    changed = cars.analyse(known_solids.build(replace(known_solids.Shape(), **change)).mesh, unit="m")
     found = rules.check(changed, 0.5e-3 if article == "T4.2" else 1e-3)
     hits = [c for c in found if c.article == article]
     assert any(c.inside is False and c.value == pytest.approx(value, abs=0.01 if article != "T4.2" else 0.5) for c in hits)
@@ -454,7 +455,7 @@ def test_skin_matches_a_rebuilt_car(model, analysed):
         sideways = np.abs(body.mesh.area_vectors[:, 1]) < 1e-12
         rim = sideways & (np.abs(reach - 0.0134) < 2e-4)
         predicted += 0.1 * values[body.name].time[rim].sum()
-    thinner = cars.analyse(testcar.build(replace(testcar.Shape(), rim=0.7)).mesh, unit="m", density=DENSITY)
+    thinner = cars.analyse(known_solids.build(replace(known_solids.Shape(), rim=0.7)).mesh, unit="m", density=DENSITY)
     time = race(cars.engine_car(thinner, 0.985, 2.25), paper.cartridge(), step=5e-3, rtol=1e-7).finish_time
     gained = (slope.finish_time - time) * 1e3
     assert gained > 5 and predicted == pytest.approx(gained, rel=0.03)
@@ -478,6 +479,6 @@ def test_cutter_leaves_the_known_corners():
     assert left.volume * 1e9 == pytest.approx(np.trapezoid(5 - np.sqrt(9 - x * x) + np.sqrt(5), x), rel=0.05)
 
 
-def test_test_car_can_be_cut_from_two_sides(analysed):
+def test_the_block_car_can_be_cut_from_two_sides(analysed):
     left, grams = design.machining(analysed, 0.5e-3)
     assert grams == pytest.approx(left.volume * 190 * 1e3) and 0 < grams < 0.05

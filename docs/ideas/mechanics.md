@@ -96,7 +96,7 @@ At thrust scale 1.1 the 10.6 cm2 cars need only 0.12 and 0.09 N. So 0.50 N looks
 | Without the shift of load between left and right (wheels 400 mm apart) | +19 | +10 |
 | Without the wheels' gyroscopic effect | +30 | +14 |
 
-**With the air of a yawed car** (27 December, computed in the wind tunnel on the generated test car and borrowed for cars A and B: `cfd/yaw.py`, [cfd.md](cfd.md)). It pushes to the side that the nose is on, turns the nose further, resists the turning and adds drag:
+**With the air of a yawed car** (27 December, computed in the wind tunnel on a generated car that is no longer used, and borrowed until the real one is run, for cars A and B: `cfd/yaw.py`, [cfd.md](cfd.md)). It pushes to the side that the nose is on, turns the nose further, resists the turning and adds drag:
 
 | ms, mean of 12 crooked starts, thrust fitted to the stand | Car A | Car B |
 |---|---:|---:|
@@ -137,7 +137,7 @@ Guide friction +-0.04, wheel grip +-0.02 and bearing loss +-70 % also cost 5 ms 
 
 ### Assumptions that matter
 
-* Chassis: wheelbase 130 mm; car without cartridge 62 mm behind the front axle and 20 mm high; cartridge 100 mm behind; thrust line 35 mm. The test car of `docs/ideas/geometry.md` has 63.1 and 21.5 mm. The lift-off thrust is very sensitive to them.
+* Chassis: wheelbase 130 mm; car without cartridge 62 mm behind the front axle and 20 mm high; cartridge 100 mm behind; thrust line 35 mm. The block of `docs/ideas/geometry.md` has 63.1 and 21.5 mm. The lift-off thrust is very sensitive to them.
 * Line: 9.8 N (1 kg, Greek rules, from `docs/reference/THRUST-MODEL.md`), 0.8 mm nylon, 3 mm holes 130 mm apart, anchors 1 m before and 3 m after. An unsupported line of 24 m would sag 41 mm, so it lies on the track.
 * The published spin-down starts at 10,500 rpm; the race reaches 15,000 rpm and is extrapolated with the same formula. The light-oil case is the same curve scaled by the ratio of spin times. Palmgren (one 3 x 7 mm bearing, 15 mm2/s) plus a smooth disc gives 5.1e-5 N m at 10,000 rpm, the same as the published curve, but three times too much at 3,000 rpm.
 * Wheel windage may already be in a CFD drag with rotating wheels: do not count it twice.

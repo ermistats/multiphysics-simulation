@@ -2,7 +2,7 @@
 // Reads the car and builds the solver's grid away from the page, which stays responsive.
 import { distances, tunnel, withDiscs, RIM } from './tunnel.js';
 import { carFrom, gridOf, skin } from './shape.js';
-import { testCar } from './mask.js';
+import { ownCar } from './mask.js';
 
 let mask, near;
 
@@ -10,7 +10,9 @@ onmessage = async ({ data }) => {
     const { id, what } = data;
     try {
         if (what === 'car') {
-            const read = data.file ? carFrom(data.file, data) : null, made = withDiscs(read ? gridOf(read) : await testCar());
+            const read = data.file ? carFrom(data.file, data) : null, own = read ? gridOf(read) : await ownCar();
+            if (!own) throw new Error('no car');
+            const made = withDiscs(own);
             if (!made.solid.includes(1)) throw new Error('No solid cells were found inside this model.');
             mask = made, near = distances(mask);
             let first = made.shape[0], last = 0;

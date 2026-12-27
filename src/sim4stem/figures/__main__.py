@@ -8,8 +8,8 @@ from .physics import CHARTS
 
 
 def main(argv=None):
-    from . import air, forces, shape
-    drawn = {**CHARTS, **forces.PICTURES, **shape.PICTURES, **air.PICTURES}
+    from . import forces
+    drawn = {**CHARTS, **forces.PICTURES}
     parser = argparse.ArgumentParser(prog="python -m sim4stem.figures", description="Simulate again and draw the pictures of the README.")
     parser.add_argument("names", nargs="*", metavar="name", help=f"{', '.join(drawn)}; all of them if none is named")
     parser.add_argument("--folder", type=Path, default=Path("docs/images"))

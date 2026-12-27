@@ -302,6 +302,23 @@ def _find_wheels(shells, rounds):
     return groups, axis
 
 
+def _join_namesakes(shells, groups, axis):
+    """A wheel drawn in several pieces: a piece with a wheel's own name that fits inside that wheel turns with it."""
+    taken = {i for g in groups for i in g["members"]}
+    for i, shell in enumerate(shells):
+        if i in taken or not shell.name:
+            continue
+        for g in groups:
+            if shell.name not in {shells[k].name for k in g["members"]}:
+                continue
+            arm = shell.mesh.vertices - g["centre"]
+            along = arm @ axis
+            if along.min() > g["low"] - 2e-3 and along.max() < g["high"] + 2e-3 \
+                    and np.linalg.norm(arm - np.outer(along, axis), axis=1).max() <= g["radius"] + 1e-5:
+                g["members"].append(i)
+                break
+
+
 def _frame(groups, axis, points):
     """Rotation (rows are the car's x, y, z in file axes) with x and z known only up to a half turn about y and z."""
     centres = np.array([g["centre"] + (g["low"] + g["high"]) / 2 * axis for g in groups])
@@ -356,9 +373,25 @@ def find_chamber(mesh, middle=0.0):
     wall = wall[np.linalg.norm(vote[wall] - axis_point[1:], axis=1) < 2.5e-3]
     if size[wall].sum() < 0.6 * 2 * np.pi * radius * 0.030:
         return None
-    direction = np.linalg.eigh(np.einsum("i,ij,ik->jk", size[wall], normal[wall], normal[wall]))[1][:, 0]
-    direction *= np.sign(direction[0])
-    first, second = _around(direction)
+    for keep in (1e-3, 0.3e-3, 0.1e-3, None):       # curved bodywork near the hole votes too: drop what is off the common circle
+        direction = np.linalg.eigh(np.einsum("i,ij,ik->jk", size[wall], normal[wall], normal[wall]))[1][:, 0]
+        direction *= np.sign(direction[0])
+        first, second = _around(direction)
+        if keep is None:
+            break
+        # By area, because a finely meshed corner of the bodywork has more triangles than the whole hole.
+        across = np.column_stack([centre[wall] @ first, centre[wall] @ second])
+        inward = np.column_stack([normal[wall] @ first, normal[wall] @ second])
+        fitted = np.array([_middle(across[:, k] + radius * inward[:, k], size[wall]) for k in (0, 1)])
+        corners = mesh.triangles[wall]
+        reach = np.hypot(corners @ first - fitted[0], corners @ second - fitted[1])
+        radius = _middle(reach.max(axis=1), size[wall])
+        wall = wall[np.abs(reach - radius).max(axis=1) < keep]
+        if size[wall].sum() < 0.6 * 2 * np.pi * radius * 0.030:
+            return None
+    wall = _one_run(mesh, wall, direction, size)
+    if size[wall].sum() < 0.6 * 2 * np.pi * radius * 0.030:
+        return None
     points = mesh.vertices[np.unique(mesh.faces[wall])]
     flat = np.column_stack([points @ first, points @ second])
     fitted, radius = _circle(flat)
@@ -374,6 +407,22 @@ def find_chamber(mesh, middle=0.0):
         return None                 # a hole through the body, or a cavity: not a cartridge chamber
     closed, opening = ends if beyond[0] else ends[::-1]
     return Chamber(2 * radius, closed, opening, wall)
+
+
+def _one_run(mesh, wall, direction, size, gap=1e-3):
+    """The stretch of wall with the most area: a rounding elsewhere on the car can lie on the same cylinder."""
+    along = mesh.triangles[wall] @ direction
+    order = np.argsort(along.min(axis=1))
+    reached = np.maximum.accumulate(along.max(axis=1)[order])
+    run = np.concatenate([[0], np.cumsum(along.min(axis=1)[order][1:] > reached[:-1] + gap)])
+    return np.sort(wall[order[run == np.bincount(run, size[wall[order]]).argmax()]])
+
+
+def _middle(values, weights):
+    """The weighted median."""
+    order = np.argsort(values)
+    total = np.cumsum(weights[order])
+    return float(values[order[np.searchsorted(total, total[-1] / 2)]])
 
 
 def chamber_wall(mesh, chamber, depth=45e-3, step=1e-3):
@@ -444,6 +493,7 @@ def analyse(source, unit=None, density=None, weighed=None, resolution=1e-4):
     volumes = [measure.moments(s.mesh) for s in shells]
     rounds = [_roundness(s.mesh, m) if s.closed and m.volume > 0 else None for s, m in zip(shells, volumes)]
     groups, axis = _find_wheels(shells, rounds)
+    _join_namesakes(shells, groups, axis)
     turning = {i for g in groups for i in g["members"]}
     rest = [i for i in range(len(shells)) if i not in turning]
     if len(groups) != 4 or not rest:

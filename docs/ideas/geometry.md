@@ -2,7 +2,7 @@
 
 ## What was built and what it showed
 
-`src/sim4stem/geometry/` reads an STL or OBJ file and returns what the shape alone can say. numpy and scipy only.
+`src/sim4stem/geometry/` reads a Blender, STL or OBJ file and returns what the shape alone can say. numpy and scipy only.
 
 | File | What it does |
 |---|---|
@@ -15,7 +15,10 @@
 | `distance.py` | Signed distance from points to a closed surface, exact for its facets |
 | `versions.py` | Two versions of a car: where the surface moved, by region, and what each region is worth |
 | `lightest.py` | What of the body the rules ask for, a lower bound of its mass, and what the rest is worth per gram |
-| `testcar.py` | An original parametric car whose volumes and wheel inertias are known in closed form |
+| `blend.py` | A Blender file, read by Blender itself without a window and with the file's own scripts switched off; its true size from its holes and edges |
+| `own.py` | Where your own car is found, and its analysis kept beside it |
+
+The checks below use a block on wheels from `tests/known_solids.py`, whose volumes and wheel inertias are known in closed form. It is a measuring piece, not a car.
 
 ```bash
 .venv/bin/python -m sim4stem.geometry car.stl --density body=0.19 --weighed wheel=1.75 --drag 0.985 --incline 2.25
@@ -31,27 +34,35 @@
 | Tensor of a skewed ellipsoid | trimesh | below 1e-8 relative |
 | Same car in 6 file orientations | itself | centre of mass within 1e-9 m |
 | Section areas along the car, summed | volume | below 1e-4 |
-| Voxel volume, test car, 1.0 / 0.5 / 0.25 mm cells | exact volume | -0.4 / -0.3 / +0.3 % |
+| Voxel volume, the block, 1.0 / 0.5 / 0.25 mm cells | exact volume | -0.4 / -0.3 / +0.3 % |
 | Silhouette, 1.0 / 0.2 / 0.1 mm lines | 0.02 mm lines | -1.4 / -0.1 / 0.0 % |
 | Axle loads | force and moment balance written out about another point | below 1e-9 N m |
 | Skin value of thinning the rims by 0.1 mm | the car built again | within 3 % |
 | Cutter residue in a square groove | 2 r^2 (1 - pi/4) | -19 / -9 / -5 % at 0.25 / 0.125 / 0.0625 mm: first-order in the cell |
 
-Time: 0.5 s for the test car (11 k triangles), 7 s for the same car with 695 k triangles, 1-2 s for the rules (busy M-series Mac).
+Time: 0.5 s for the block (11 k triangles), 7 s for the same block with 695 k triangles, 1-2 s for the rules (busy M-series Mac).
 
-### The whole chain on the test car
+### The real car
 
-Densities are **assumed** (body 0.19, wheels 1.15, axles 1.6, printed parts 1.0 g/cm3). Drag (0.985 N) and incline (2.25 %) are car A's numbers **borrowed as placeholders**, so the time below is not a prediction for this shape.
+A complete car for the World Finals class from its CAD file: 17 parts, 5.3 million triangles, read in 11 s and analysed in 20.
 
-| Derived from the mesh | Value |
-|---|---|
-| Mass without cartridge; centre behind the front axle, above the track | 49.52 g; 63.1 mm, 21.5 mm |
-| Frontal area; surface without the chamber | 30.74 cm2; 482 cm2 |
-| Wheels front / rear: diameter, I, I/(m r^2) | 28.40 mm; 2.452 / 2.832 g cm2; 0.702 / 0.727 |
-| Equivalent rotating mass | 5.242 g |
-| Finish time, paper's model | 1.1924 s |
+**Its size had to be found first.** The file is drawn 2.6755 times too large. No unit gives that factor; the nearest, inches read as centimetres (2.54), would have made every length 5 % and every area 11 % too large, and the wheelbase 145 mm, which the rules forbid. `find_scale` tries every scale at which the car has a legal length and counts how many of its 349 round holes and edges come out within 0.004 mm of a multiple of 0.5 mm: 14 % at the best scale, 1.2 % at a typical other one. Repeats on the drawing at different sizes agree within 0.02 %. What was not used to find it then agrees:
+
+| Computed from the mesh at that scale | Value |
+|---|---:|
+| Cartridge in the file, length (the rules: 65.0 ± 0.5) | 65.0 mm |
+| Chamber: diameter, depth, height above the track | 18.50, 50.5, 34.0 mm |
+| Wheels: diameter, width front and rear | 28.50, 13.5, 17.5 mm |
+| Wheelbase | 138.0 mm |
+| Halo | 50.0 x 25.0 mm |
+| Clearance under the floor (the rules: at least 1.5) | 1.55 mm |
+| Frontal area | 23.4 cm2 |
+
+**Against the 2026 rules** 34 of the 36 limits that a mesh can show are met. The wall round the chamber reads 2.995 mm where 3.0 is asked, which is the accuracy of the triangles. The front wing's leading edge, in the middle of the car and 11 mm above the track, reaches 41.4 mm ahead of plane A where 40 is allowed (T8.2). The mass cannot be told: the file has no densities.
 
 ### Findings
+
+On the block with assumed densities (body 0.19, wheels 1.15, axles 1.6, printed parts 1.0 g/cm3; 49.5 g) and car A's drag and friction:
 
 1. **The rear wheels are close to lifting at launch.** The thrust passes above the centre of mass and turns the nose down. At rest the rear axle carries 0.55 N; at the paper's 5.21 N peak only 0.18 N. It reaches zero at 7.7 N. The website's 8 g model peaks at 8.72 N at 55 ms (18 C, efficiency 1.2173) and stays above 7.7 N for about 0.08 s, so on this car the two thrust models disagree about something a camera can see. Quasi-static, without the tether line and without air: derived, not measured.
 2. **The chamber angle decides it.** Within the legal -3 to +3 degrees (T5.4) the lifting thrust goes from 4.6 N (opening low) to 23.8 N (opening high). One degree up moves it from 7.7 to 10.0 N, for 0.015 % less forward thrust.
@@ -63,7 +74,7 @@ Densities are **assumed** (body 0.19, wheels 1.15, axles 1.6, printed parts 1.0 
 
 9.10 ms per g of car mass; 9.02 ms per g of sum I/r^2; 2.86 ms per 0.01 N of reference drag (2.8 ms per 1 %); 0.30 ms per 0.1 % of incline.
 
-One millimetre on the test car (mass and inertia computed by building it again; the drag column assumes the drag coefficient stays, which only a flow calculation can confirm; below 48.0 g the saved mass must go back as ballast):
+One millimetre on the block (mass and inertia computed by building it again; the drag column assumes the drag coefficient stays, which only a flow calculation can confirm; below 48.0 g the saved mass must go back as ballast):
 
 | Change | Mass, g | Rotating mass, g | Time by mass and inertia, ms | By frontal area at fixed Cd, ms |
 |---|---|---|---|---|
@@ -89,15 +100,15 @@ Effects are on car A with the slopes above unless stated.
 
 **2. Scales and mesh together.** Unknown densities rho_b, known volumes V_b: weighed parts give rho_b = m_b / V_b, the whole car gives sum rho_b V_b = m; solve the rest by least squares and show the residual. The balance point (car on a knife edge) adds a second equation. Effect: removes a 5 ms error per 10 % of wheel density and finds glue, paint and forgotten parts. Needs: a 0.01 g scale. Validation: predicted against weighed total. Effort S; `weighed=` already covers single parts. Risk: with few weighings the split between parts is not unique; show it as such.
 
-**3. Lightest body inside the rules.** Mark the cells that must stay: the best virtual cargo position (already found), the chamber plus 3 mm, halo pocket, axle seats, a minimum wall; everything else is removable. The mass of the kept set is a lower bound, and `skin` ranks the rest by ms per millimetre. Effect: -9.1 ms per g until 48.0 g; 1 mm off the test car's deck is -2.9 ms. Needs: block density (its official drawing holds 703 cm3, so weigh a block and divide). Validation: machine and weigh. Effort M. Risk: strength; see 6.
+**3. Lightest body inside the rules.** Mark the cells that must stay: the best virtual cargo position (already found), the chamber plus 3 mm, halo pocket, axle seats, a minimum wall; everything else is removable. The mass of the kept set is a lower bound, and `skin` ranks the rest by ms per millimetre. Effect: -9.1 ms per g until 48.0 g; 1 mm off the block's deck is -2.9 ms. Needs: block density (its official drawing holds 703 cm3, so weigh a block and divide). Validation: machine and weigh. Effort M. Risk: strength; see 6.
 
-*Built* (`lightest.py`). On the test car, at an assumed 0.19 g/cm3: chamber wall 11.2 cm3, cargo 19.5 cm3, axle seats 0.4 cm3 (3 mm, assumed), together 31.1 of 166.7 cm3 or 5.9 of 31.7 g; 16.0 g if today's outside also stays with an assumed 3 mm skin. The car needs only 1.52 g less to be at 48.0 g (13.9 ms), so the body does not limit its mass: moving a gram from a rim into the body still saves 9.0 ms. All body grams are worth 9.10 ms in the paper's race; the balance (planar car, assumed grip) spreads them from 8.9 (ahead of the front axle) to 9.4 (above the chamber). Two readings of the rules: the 3 mm of T5.5 also goes round the closed end, as its figure shows, and the cargo is solid. The halo pocket is not in the file and not counted.
+*Built* (`lightest.py`). On the block, at an assumed 0.19 g/cm3: chamber wall 11.2 cm3, cargo 19.5 cm3, axle seats 0.4 cm3 (3 mm, assumed), together 31.1 of 166.7 cm3 or 5.9 of 31.7 g; 16.0 g if today's outside also stays with an assumed 3 mm skin. The car needs only 1.52 g less to be at 48.0 g (13.9 ms), so the body does not limit its mass: moving a gram from a rim into the body still saves 9.0 ms. All body grams are worth 9.10 ms in the paper's race; the balance (planar car, assumed grip) spreads them from 8.9 (ahead of the front axle) to 9.4 (above the chamber). Two readings of the rules: the 3 mm of T5.5 also goes round the closed end, as its figure shows, and the cargo is solid. The halo pocket is not in the file and not counted.
 
 **4. Mesh to drag to time.** `flow_grid(cell)` already gives the solver's mask, wheels and a filled-in cartridge. Missing: a run at three cell sizes, extrapolation, and CdA passed on with its error. Effect: 1 % of drag is 2.8 ms; at fixed Cd 1 cm2 of frontal area is 9 ms. Needs: GPU time. Validation: one shape in a wind tunnel or a coast-down. Effort M. Risk: 0.8 mm rims are 1-2 cells thick at 0.5 mm.
 
 **5. Coat of paint.** m = rho_p t A with A from the mesh. The test body has 232 cm2 outside the chamber: 0.05 mm at an assumed 1200 kg/m3 is 1.4 g and 12.7 ms, 0.1 mm is 25 ms. Needs: the body weighed before and after painting. Validation: that weighing. Effort S. Risk: foam soaks up primer, so t is an effective thickness.
 
-*Built* as one line of `sim4stem lightest` (`design.paint`): 0.28 g and 2.5 ms for every 0.01 mm on the test car, at an assumed 1.2 g/cm3.
+*Built* as one line of `sim4stem lightest` (`design.paint`): 0.28 g and 2.5 ms for every 0.01 mm on the block, at an assumed 1.2 g/cm3.
 
 **6. Wall-thickness map.** For each face, the largest sphere that touches it from inside: the distance transform of the voxels, then its maximum along the inward normal. Colour below a limit, and use the same routine for the 3.0 mm zone of T5.5, now measured only in planes across the car. No direct ms; it bounds ideas 3 and 9. Needs: a bending test of the foam. Validation: spheres, plates, wedges. Effort S. Risk: the grid limits it to about half a cell.
 
@@ -105,9 +116,9 @@ Effects are on car A with the slopes above unless stated.
 
 *Built* (`versions.py`), with volumes from cells whose share along the moved direction is exact instead of g_i d_i, so large changes need no linearisation. A deck 1 mm lower, pods 0.5 mm wider on each side and rims 0.1 mm thinner: -2.9, +2.4 and -9.0 ms, in all -9.51 ms, 0.003 ms off the full rerun. Region volumes are within 1.2 % of closed forms, their sum within 0.1 %. The planar car puts the shift of the balance at -0.03 ms and the whole change at -8.8 ms. Limits: bodies are paired by place, so a file that joins or splits bodies shows material removed here and added there; moves below 0.02 mm count as none; wheels are one region each.
 
-**8. Wheels out of a united mesh.** Many exports are one body. Let the outward faces vote for axles as the chamber's walls do now (centre = c - r n), then cut the mesh at the wheel's side planes and close the cuts. Effect: none on time, but today such files are refused. Validation: a boolean union of the test car. Effort M. Risk: the hub-axle boundary is a choice, worth about 1 % of I.
+**8. Wheels out of a united mesh.** Many exports are one body. Let the outward faces vote for axles as the chamber's walls do now (centre = c - r n), then cut the mesh at the wheel's side planes and close the cuts. Effect: none on time, but today such files are refused. Validation: a boolean union of the block. Effort M. Risk: the hub-axle boundary is a choice, worth about 1 % of I.
 
-**9. Section-area curve and its kinks.** A(x) from `section_areas`, its slope and curvature; r_e = sqrt(A/pi), local closing angle atan(-dr_e/dx). Flag the steepest closing and every jump in slope. On the test car: maximum 2462 mm2 at 97 mm, steepest closing -241 mm2/mm at 106 mm, right behind the pods. Effect: unknown until compared with flow runs; it is a cheap guide to where the air may separate, not a drag number. Needs: drag of each tail from idea 4. Validation: flow runs of a family of tails. Effort S. Risk: wheels and wings upset the simple picture.
+**9. Section-area curve and its kinks.** A(x) from `section_areas`, its slope and curvature; r_e = sqrt(A/pi), local closing angle atan(-dr_e/dx). Flag the steepest closing and every jump in slope. On the block: maximum 2462 mm2 at 97 mm, steepest closing -241 mm2/mm at 106 mm, right behind the pods. Effect: unknown until compared with flow runs; it is a cheap guide to where the air may separate, not a drag number. Needs: drag of each tail from idea 4. Validation: flow runs of a family of tails. Effort S. Risk: wheels and wings upset the simple picture.
 
 **10. Facet correction.** The number of facets n of each running surface is known, so divide I by f (2 + cos(2 pi/n)) / 3 with f = sin(2 pi/n) / (2 pi/n), and the volume by f. Effect: +1.2 ms at 24 facets, +4.5 ms at 12. Needs: nothing. Validation: closed-form annulus (already in the tests). Effort S. Risk: holes in the disc have their own facets; only the rim is corrected.
 

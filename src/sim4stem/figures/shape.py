@@ -5,22 +5,16 @@ Both use the ray tracer of render.py. Its pressure channel carries the move of t
 its one-level skin, made for vortices, draws the body as a ghost round the parts that must stay.
 """
 
-from dataclasses import replace
-
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 from scipy.ndimage import gaussian_filter
 from scipy.spatial import cKDTree
 
-from ..geometry import car as cars, lightest as least, testcar, versions as pair
+from ..geometry import lightest as least, versions as pair
 from ..geometry.voxel import voxelise
 from . import render
 from .style import AQUA, BLUE, GRID, INK, ORANGE, QUIET, YELLOW, plt, save
 
-DENSITY = {"body": 0.19, "wheel": 1.15, "axle": 1.6, "*": 1.0}      # g/cm3, assumed
-DRAG, INCLINE = 0.985, 2.25                                         # car A's, borrowed: a mesh has neither
-SOURCE = "Generated test car, densities assumed,\ndrag and friction borrowed from car A."
-REDESIGN = {"deck": 46.0, "pod_half_width": 29.0, "rim": 0.7}       # mm: deck 1 lower, pods 0.5 wider on each side, rims 0.1 thinner
 VIEWS = ((-0.24, -0.30, 0.24), (0.110, 0.034, 0.026), 18.5), ((0.47, -0.27, 0.23), (0.112, 0.034, 0.026), 18.5)      # eye, target, degrees
 CELL, SMOOTH = 0.3e-3, 0.9                   # m; cells: rims of 0.7 mm must survive the rounding
 POLES = LinearSegmentedColormap.from_list("moved", ["#1757ac", "#338ced", "#9dc8f7", "#c9cbd0", "#f3a9a0", "#eb6263", "#b52a2c"])     # render.PRESSURE
@@ -165,24 +159,3 @@ def draw_lightest(geometry, found, value, saving, path, source=""):
                     "Below the minimum every gram comes\nback as ballast.", color=QUIET, va="top", linespacing=1.4)
     figure.text(0.70, 0.032, source, color=QUIET, va="bottom", linespacing=1.4)
     save(figure, path)
-
-
-def _test_car(**changes):
-    return cars.analyse(testcar.build(replace(testcar.Shape(), **changes)).mesh, unit="m", density=DENSITY)
-
-
-def versions(folder):
-    """The generated test car against the same car with three dimensions changed."""
-    found = pair.compare(_test_car(), _test_car(**REDESIGN))
-    draw_versions(found, pair.account(found, DRAG, INCLINE, balance=False), folder / "versions.png", SOURCE)
-
-
-def lightest(folder):
-    """What must stay of the generated test car's body."""
-    geometry = _test_car()
-    value = least.worth(geometry, DRAG, INCLINE)
-    found = least.lightest(geometry, cell=CELL, worth=value)
-    draw_lightest(geometry, found, value, least.gained(geometry, DRAG, INCLINE, 1e3 * found.useful), folder / "lightest.png", SOURCE)
-
-
-PICTURES = {"versions": versions, "lightest": lightest}

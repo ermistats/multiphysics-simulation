@@ -21,10 +21,10 @@
 
 - With fine cells only near the body, the sphere now agrees with published drag to within 3 % from Re 100 to 10 000 (it was 3-9 % high), and the published 9.5 % gain of a hollow base comes out at 9.0 ± 1.5 %.
 - The small Ahmed car, close to our cars in size and speed, reads 19 % too high at 0.5 mm cells. It read 67 % too high on the uniform grid. It is still falling with every refinement, so the solver does not give an absolute drag to better than about 20 % on a car with a round nose.
-- The plain test car reads 23.7 cm² at 0.5 mm. The solver's known errors on such a body are upwards (air reattaching too late at round edges, too much drag from rolling wheels), so the true value is more likely 17-24 cm². **The 18.8 cm² reported on 26 December was wrong**, because that grid had lost most of the wheels.
+- The real car, from its CAD file, reads 22.3 cm² in 1 mm cells (27 December): a first baseline. The solver's known errors on such a body are upwards. A solver with much finer cells on the surface is being built and will replace this number.
 - A car that points off its path is pushed to that side and turned further, but the air also resists the turning. On the weaving car the four effects nearly cancel: 1 to 2 ms, 5 at most. The side force agrees with a published body within 5 %, the yaw moment could not be checked.
 - The jet adds drag while it burns, worth 8 to 23 ms to car A. The range comes from published measurements; the solver's jets of 8 and 12 mm land inside it and cannot narrow it.
-- The paper's 40.4 cm² for car A is outside anything found here for a car of this size. It would need a drag coefficient of 1.3 on the test car's frontal area; a cube has 1.05.
+- The paper's 40.4 cm² for car A would be a drag coefficient of 1.7 on the real car's frontal area; a cube has 1.05. Whether the two are the same car is not known.
 
 ### How the grids join
 
@@ -73,23 +73,24 @@ This is open air on one 5.7 million cell grid with the GPU to itself. Nested run
 
 **What still limits it.** The error on the Ahmed car sits on the nose. The air separates at the rounded edge and reattaches too late, because the boundary layer there is a few tenths of a millimetre thick. Each halving of the cell takes about 0.06 off the drag, from 2 mm to 0.5 mm alike, so there is no sign yet of where it stops. Reaching the measured value on this trend would need cells near 0.2 mm, about 16 times the cells and 40 times the time of the 0.5 mm run (30 minutes).
 
-### The test car of `geometry/testcar.py`
+### The real car
 
-A plain original car, 224 mm long with its cartridge, 30.8 cm² of frontal area, no halo and no tether guides. Speed 20 m/s, moving road, rolling wheels.
+From its CAD file at its true size ([geometry.md](geometry.md)): 246 mm long without the cartridge, 23.4 cm² of frontal area, at 20 m/s on a moving road with rolling wheels. First run, three nested grids, 1 mm cells near the car, 11 car lengths averaged (all computed):
 
-| Cell | CdA, true wheels | CdA, wheels filled to solid discs |
-|---:|---:|---:|
-| 3 mm | 18.2 (a quarter or less of the wheels present) | 26.9 |
-| 2 mm | 20.4 or 28.4, depending on how finely the rims were sampled | 27.4 |
-| 1 mm | 24.3 or 25.9, likewise | 22.1 |
-| 0.5 mm | **23.7** | not run |
+| | Drag area, cm² |
+|---|---:|
+| Whole car | 22.3 ± 0.1 |
+| Everything that does not turn | 11.2 |
+| Front wheels, both | 4.3 |
+| Rear wheels, both | 6.9 |
 
-- Averaging errors are 0.04-0.14 cm². At 0.5 mm the body holds 11.6 cm² and the four wheels 12.2 cm².
-- **An honest error.** Refining from 1 to 0.5 mm took off 0.6-2.2 cm², and on the Ahmed car the same trend was not finished. The Ahmed car at 0.5 mm read 19 % too high, which would make this one 19.9. Rolling the wheels adds 4.2 cm² at 1 mm (25.9 against 21.7 with wheels and road still), and that effect has the wrong sign against published wheel tests. Taking off both gives 17. So: 23.7 computed, 17-24 likely. This range is a judgement from those checks, not a confidence interval.
+The ± is the time average alone. The car is lifted, not pressed down, by 5.3 cm². Cells of 1 mm lose a quarter of the frontal area of a wheel, because its walls are thinner than a cell, so this is a baseline and not an answer.
+
+**The next two parts, yaw and jet, were computed on a generated car that is no longer used.** Their checks against published bodies stand. Their numbers for a car stay here only until the runs are repeated on the real one, because the race model still borrows them.
 
 ### The car that points off its path
 
-The weaving car points up to 3 degrees off its path. `mechanics/body.py` had places for a side force, a yaw moment and extra drag, all zero until now. They are computed here on the generated test car with 1 mm cells near it, 20 m/s, moving road and rolling wheels.
+The weaving car points up to 3 degrees off its path. `mechanics/body.py` had places for a side force, a yaw moment and extra drag, all zero until now. They are computed here on the generated car with 1 mm cells near it, 20 m/s, moving road and rolling wheels.
 
 **What is turned.** The air and the road together, not the car. Seen from a car whose nose is 3 degrees to the left of its path, both come at it from 3 degrees to the right, as one. So the car keeps exactly the same cells at every angle, its wheels still turn in their own planes, at U cos(yaw) / r, and mirrored angles have mirrored flows. A car turned in the cells would lose other parts of its thin rims at each angle, and that alone was worth 8 cm² at 2 mm. The sides of the tunnel are open to each other, because the air now crosses them.
 
@@ -131,14 +132,14 @@ The side force holds within 10 %. The yaw moment is the difference of large push
 
 - **The side force agrees within 5 %.** It comes from the pressure on the nose and flanks, which does not wait for the grid as drag does.
 - **The extra drag is too small by about half,** and the drag itself is half too high on these cells, for the reason known from the smaller Ahmed car: the nose.
-- **For the yaw moment no published value was found that could be repeated here.** The nearest is a 234 mm model of a station wagon at 18.5 m/s (Tsubokura et al. 2010; its shape is not public): 0.011 N m measured at 10°, which is about 300 cm³ per radian. It has the same sign and size as the test car's 248. That makes the value plausible, not validated.
+- **For the yaw moment no published value was found that could be repeated here.** The nearest is a 234 mm model of a station wagon at 18.5 m/s (Tsubokura et al. 2010; its shape is not public): 0.011 N m measured at 10°, which is about 300 cm³ per radian. It has the same sign and size as the generated car's 248. That makes the value plausible, not validated.
 
 **The form in `body.py`.** Signs and arms were checked by a separate calculation on paper (`tests/test_body.py`), and two things were missing:
 
 - A place for the moment. It was taken about the centre of mass, which moves 2.7 mm forward as the gas leaves. It now belongs to a stated point, and the force across the car carries it to the centre of mass. Drag is part of that force: a car turned by 3° is pushed sideways by D sin 3° as well. Worth 0.1 to 0.3 ms.
 - **The air's resistance to turning, which is as large as the rest.** While the car swings, its nose moves sideways and meets the air at another angle than its tail. The tunnel cannot turn the air, so the car was bent into a parabola instead, which gives every station the angle it has in the turn. Bent both ways it reads 3280 ± 50 cm⁴. Adding up the side force of the straight car station by station gives 3050 to 3200. Without this term the air would seem to cost car A 6.8 ms, with it 1.9 ms.
 
-**What the air does to the weave** (car A and car B of the paper with every other layer on, mean of 12 crooked starts; grip, guide friction and balance assumed; the test car's coefficients borrowed for both cars, whose shapes are not here):
+**What the air does to the weave** (car A and car B of the paper with every other layer on, mean of 12 crooked starts; grip, guide friction and balance assumed; the generated car's coefficients borrowed for both cars, whose shapes are not here):
 
 | | Car A, ms | Car B, ms |
 |---|---:|---:|
@@ -152,10 +153,6 @@ The side force holds within 10 %. The yaw moment is the difference of large push
 - **The yaw moment feeds the weave, side force and resistance to turning calm it.** In car A the moment puts 0.15 mJ into the swing, the other two take out 0.22 and 0.34 mJ. So on balance the air damps the weave, the swing stays as wide as without air (1.2° on average), and the time is lost to the extra drag and to guides that press 2 % harder.
 - Changing the moment by 20 %, the resistance to turning by 30 % or doubling the extra drag, one at a time, moves the result between +1.3 and +3.0 ms for car A and between +0.2 and +2.3 ms for car B; guide friction from 0.15 to 0.5 moves car A's between +1.6 and +2.3 ms. The worst combinations give 0 and +5 ms for car A, -1 and +4 ms for car B. So the air is worth a few milliseconds at most here, against 16 to 20 ms for the weave as such.
 - The swing is slow for the air: one weave takes about 3.5 m, 16 car lengths, so steady readings are enough.
-
-![A car that points off its path: side force, moment, weave and what each part costs](../images/yaw.png)
-
-The picture averages three crooked starts, the table twelve; the parts differ between them by up to 0.7 ms, the sum by 0.2 ms.
 
 ### Drag with the jet on
 
@@ -203,7 +200,7 @@ Only the point at C = 208 is a long average, 36 car lengths. Before that, three 
 - **The measurements themselves say why there is no single number.** At the same push a choked jet that leaves with more than the air's pressure adds only a third of what a subsonic jet adds: it starts to mix further back. The cartridge's jet is choked, at 50 bar where Craven had 4.6 at most, so the choked line is the likelier one, and still an extrapolation.
 - **It could be less than 8 ms.** The cartridge ends 15 mm behind the flat back of the car, where Craven's nozzle was flush with it, and a jet at 50 bar mixes later still. Neither end of the range is a strict bound. Only the sign was the same in all of Craven's tests and in every run at speed. Slow blowing does lower drag, but the cartridge blows that slowly only in its last milliseconds.
 
-**In the race** (paper's equations, thrust history of each cartridge model; the test car's base, 26 × 26 mm, borrowed for both cars)
+**In the race** (paper's equations, thrust history of each cartridge model; the generated car's base, 26 × 26 mm, borrowed for both cars)
 
 | k from | k, cm | Car A, ms | Car B, ms |
 |---|---:|---:|---:|
@@ -211,21 +208,19 @@ Only the point at C = 208 is a long average, 36 car lengths. Before that, three 
 | This solver, jets of 8 and 12 mm | 0.24-0.35 | +13 to +19 | +11 to +17 |
 | Craven, subsonic jet | 0.43 | +21 to +23 | +19 to +20 |
 
-- At C = 210 cm² the range is 2 to 6 cm² on top of the test car's 24.
+- At C = 210 cm² the range is 2 to 6 cm² on top of the generated car's 24.
 - The effect grows with the square root of the base area round the jet. A back that tapers to the cartridge avoids most of it: on Craven's tapered and elliptic tails the jet added 0.03 and 0.10 to the drag coefficient, on the flat base 0.95 (T = 40 qS). That is the one piece of design advice here, and it rests on a measurement.
 - It is not a layer of `sim4stem full`: a range is not a prediction. It makes car A, which the full model has 80 ms too slow, slower still.
 - A thrust curve from a stand already holds the pull on the cartridge itself, but not on the car.
 - Discarded: a run of the car at rest. The tunnel is then a closed room that the jet stirs, and the stirred air moved the car more than the jet's pull. At rest the law gives no drag, while the plate above is held back with 0.4 to 0.9 % of T. The runs up to C = 630 cm² leave room for only 0.1 ± 0.1 % of T beside the law. Craven's choked points fit 0.6 % of T with a smaller k (0.05 cm) just as well, and that costs car A 9 ms instead of 8.
-
-![The air behind the car with the jet off and on, and the drag that the jet adds](../images/jet.png)
 
 ### Is the paper's 40.4 cm² right?
 
 This solver cannot settle it, because car A's shape is not here. What can be said:
 
 - 40.4 cm² on 30.8 cm² of frontal area is a drag coefficient of 1.31. The cube, face on, has 1.05 (published) and 1.03-1.04 (here). A blunt block car with four exposed wheels reads 28-30 cm² at 2-3 mm, and those grids read high.
-- With the test car's coefficient of 0.77 (computed), 40.4 cm² needs 52 cm² of frontal area.
-- The solver has read high on every round body with a published drag; on the cube it is 1-3 % low. A correct value for a car like the test car is therefore unlikely to be above 24 cm².
+- With the generated car's coefficient of 0.77 (computed), 40.4 cm² needs 52 cm² of frontal area.
+- The solver has read high on every round body with a published drag; on the cube it is 1-3 % low. A correct value for a car like the generated car is therefore unlikely to be above 24 cm².
 - So the external CFD behind 0.985 N at 20 m/s should be checked first: half or full car, units, reference speed, frontal area. If car A had 17-24 cm², the paper's model would finish 146-106 ms earlier (1.048-1.088 s instead of 1.194 s), and the race times would then need a loss that the model does not have.
 
 ### The rolling wheel
@@ -264,12 +259,12 @@ In race time (computed with the paper model, car A, CdA 40.4 cm²): 1 % of drag 
 
 ### Mistakes found on the way, worth remembering
 
-- **Thin walls fall between cells.** The test car's rims are 0.8 mm. At 2 mm the grid held a quarter of the front wheels' frontal area and a fifth of the rear wheels', so the 18.8 cm² reported on 26 December was for a car without most of its wheels. The tunnel now warns when a wheel loses more than a fifth of its frontal area.
+- **Thin walls fall between cells.** The generated car's rims are 0.8 mm. At 2 mm the grid held a quarter of the front wheels' frontal area and a fifth of the rear wheels', so the 18.8 cm² reported on 26 December was for a car without most of its wheels. The tunnel now warns when a wheel loses more than a fifth of its frontal area.
 - **A road moving with the air was unstable.** The usual moving-wall term, 6 w c·u, is not Galilean invariant. The wall now reflects in its own frame, and a test holds the air uniform to 0.02 % of the wind speed.
 - **Rolling wheels pumped air under themselves.** In the last cell-high wedge between wheel and road, pressure reached 20 times the dynamic pressure. The contact patch is now closed. The problem is real and not only numerical: lubrication theory gives an infinite drag for a perfect cylinder rolling in contact (Terrington, Thompson & Hourigan 2025), so the size of the contact patch is part of the answer.
 - **Cells whose centre is almost on a wall diverged beside a spinning wheel.** They now count as 0.1 cell away.
-- **The test car's mask was not the same on both sides.** Where a face passes exactly through cell centres, the voxeliser's rule for ties gave the cells to one side only: 48 lattice cells at 2 mm, 11 700 at 1 mm with a mask 3 times finer, none at the 1 mm (2 times finer) and 0.5 mm of the results above. `flow_grid` now gives such cells to both sides. It showed as a yaw moment at zero yaw.
-- **Drag moves with the lattice speed on coarse cells.** At 2 mm the test car reads 26.7 cm² at a lattice speed of 0.1 or 0.033, 25.4 at 0.018 and 23.2 at 0.0105. Runs with a jet need such low speeds, so each has its own run without one.
+- **The generated car's mask was not the same on both sides.** Where a face passes exactly through cell centres, the voxeliser's rule for ties gave the cells to one side only: 48 lattice cells at 2 mm, 11 700 at 1 mm with a mask 3 times finer, none at the 1 mm (2 times finer) and 0.5 mm of the results above. `flow_grid` now gives such cells to both sides. It showed as a yaw moment at zero yaw.
+- **Drag moves with the lattice speed on coarse cells.** At 2 mm the generated car reads 26.7 cm² at a lattice speed of 0.1 or 0.033, 25.4 at 0.018 and 23.2 at 0.0105. Runs with a jet need such low speeds, so each has its own run without one.
 - **At a low lattice speed the outlet lifts the pressure everywhere.** It lets sound out by tying pressure to the outflow, and a jet adds outflow: 0.2 to 0.55 of the dynamic pressure here. A closed body does not feel it, a base pressure read on its own does.
 - **Wall functions were tried and left out.** The Werner-Wengle law lowered the Ahmed drag at 5 mm cells but did not cure the nose, and frictionless walls let the air wrap round the sharp tail.
 
@@ -284,7 +279,7 @@ Effects are on car A with the paper model unless stated.
 
 ### 2. Finest cells on the nose and wheels only
 - **Method:** let a seam cut through the body, so that a fourth and fifth grid can cover just the rounded nose and the front wheels at 0.25 and 0.12 mm. The seam's cubes then need the wall treatment that the road already has.
-- **Why:** the remaining 19 % on the Ahmed car sits on the nose. On the test car 19 % of drag is about 26 ms in the race. Covering the whole body at 0.2 mm would take 40 times the 0.5 mm run.
+- **Why:** the remaining 19 % on the Ahmed car sits on the nose. On the generated car 19 % of drag is about 26 ms in the race. Covering the whole body at 0.2 mm would take 40 times the 0.5 mm run.
 - **Validate:** the same Ahmed car, then a sphere cut by a seam. **Effort:** M. **Risk:** the drag may level off above the measured value, which would point to the unknown legs and nose radius.
 
 (The nested grids that were idea 2 on 26 December are built; results above.)
@@ -306,11 +301,11 @@ Effects are on car A with the paper model unless stated.
 
 ### 6. Wheels and their gaps
 - **Method:** sweep wheel width, gap to the body, covers and body width at the wheels.
-- **Why:** on the test car the wheels hold half of the drag at 0.5 mm, and on the block car removing them cut it by 56-60 %. A tenth of a half is 5 % of drag, about 14 ms. **Needs:** 0.5 mm cells for thin rims. **Validate first:** a rolling wheel at Re 37 000 in a small tunnel, because no published test was found there and the sign is wrong at high Re. **Effort:** M. **Risk:** wheel flow is very sensitive to rim detail.
+- **Why:** on the generated car the wheels hold half of the drag at 0.5 mm, and on the block car removing them cut it by 56-60 %. A tenth of a half is 5 % of drag, about 14 ms. **Needs:** 0.5 mm cells for thin rims. **Validate first:** a rolling wheel at Re 37 000 in a small tunnel, because no published test was found there and the sign is wrong at high Re. **Effort:** M. **Risk:** wheel flow is very sensitive to rim detail.
 
 ### 7. Grid extrapolation with a stated error
 - **Method:** three grids per shape, fit CdA(h) = CdA_0 + C h^p, and report the spread as the error.
-- **Why:** it replaces a hand-made rule with a number for each comparison. **Effort:** S. **Risk:** the test car is not monotonic (26.9, 27.4, 22.1 with filled wheels) and the Ahmed car falls by the same step each time, so p is close to zero and the fit has no limit. Saying so is the useful output.
+- **Why:** it replaces a hand-made rule with a number for each comparison. **Effort:** S. **Risk:** the generated car is not monotonic (26.9, 27.4, 22.1 with filled wheels) and the Ahmed car falls by the same step each time, so p is close to zero and the fit has no limit. Saying so is the useful output.
 
 ### 8. Overnight sweeps with common noise
 - **Method:** queue 20-50 variants at 1 mm with nested grids, about 4 min each, same start noise, and test paired differences.

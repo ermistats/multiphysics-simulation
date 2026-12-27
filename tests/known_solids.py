@@ -1,5 +1,5 @@
 # © 2026 Ermis Tatsis. All rights reserved.
-"""A simple original car made in code, with volumes known in closed form.
+"""Solids made in code whose volumes are known in closed form, to check the geometry code against.
 
     loft    rectangles along x whose sides are linear between stations: planes, so each
             piece is a prismatoid,  V = L (A1 + 4 Am + A2) / 6
@@ -8,16 +8,16 @@
             f = sin(2 pi/n) / (2 pi/n),  g = f (2 + cos(2 pi/n)) / 3
     prism   a closed outline extruded along y
 
-It is not any team's design. The halo and the tether guides are left out, so it is not a
-complete competition car. Dimensions are millimetres; the meshes are in metres, in the
-frame of car.py (x downstream from the front axle, y across, z up from the track).
+build() puts them together as a body on four wheels. It is a measuring piece for the tests and
+nothing else: no result, picture or document uses it. Dimensions are millimetres; the meshes are
+in metres, in the frame of car.py (x downstream from the front axle, y across, z up from the track).
 """
 
 from dataclasses import dataclass
 
 import numpy as np
 
-from .mesh import Mesh, merged
+from sim4stem.geometry.mesh import Mesh, merged
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,12 @@ class Shape:
     chamber_depth: float = 50.0
     pod_half_width: float = 28.5
     deck: float = 47.0                  # top of the body in front of the chamber
+    pod_ahead: float = 32.0             # widest place of the pods, ahead of the rear axle
+    bonnet: float = 28.0                # top of the body behind the front wheels
+    waist: float = 12.0                 # half width of the body there
+    tail: float = 13.0                  # half width of the rear face, and how far it reaches below the chamber's axis
+    wing_angle: float = 0.0             # front wing, trailing edge up, degrees
+    dish: float = 0.0                   # wheel discs: 0 in the middle, 1 flush with the outer face
     facets: int = 96                    # round a wheel and the chamber; a multiple of 4
 
 
@@ -121,14 +127,21 @@ def prism(upper, lower, y0, y1):
     return Mesh(vertices, np.array(faces)), enclosed * abs(y1 - y0)
 
 
-def aerofoil(front, chord, height, thickness, points=33):
-    """Symmetric wing section, half thickness proportional to sqrt(s) (1 - s), closed at both ends."""
+def aerofoil(front, chord, height, thickness, points=33, angle=0.0):
+    """Symmetric wing section, half thickness proportional to sqrt(s) (1 - s), closed at both ends.
+
+    `angle` lifts the trailing edge by so many degrees about the leading edge, which stays where it is.
+    """
     s = (1 - np.cos(np.linspace(0, np.pi, points))) / 2
     half = np.sqrt(s) * (1 - s)
     half *= thickness / 2 / half.max()
     half[[0, -1]] = 0.0
     x = front + chord * s
-    return np.column_stack([x, height + half]), np.column_stack([x, height - half])
+    lines = np.column_stack([x, height + half]), np.column_stack([x, height - half])
+    if angle:
+        c, d = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+        lines = tuple((line - (front, height)) @ np.array([[c, d], [-d, c]]) + (front, height) for line in lines)
+    return lines
 
 
 def build(shape=Shape()):
@@ -144,28 +157,37 @@ def build(shape=Shape()):
 
     base, r = shape.wheelbase, shape.wheel_diameter / 2
     rear = shape.chamber_from + shape.chamber_depth
-    body, enclosed = loft([(-16, 9, 5, 22), (28, 12, 4, 28), (40, 14, 3.5, 34), (base - 32, shape.pod_half_width, 3.5, shape.deck),
-                           (base - 19, 14, 14, 48), (rear, 13, shape.chamber_height - 13, shape.chamber_height + 13)])
+    body, enclosed = loft([(-16, 9, 5, 22), (28, shape.waist, 4, shape.bonnet), (40, shape.waist + 2, 3.5, shape.bonnet + 6),
+                           (base - shape.pod_ahead, shape.pod_half_width, 3.5, shape.deck), (base - 19, 14, 14, 48),
+                           (rear, shape.tail, shape.chamber_height - shape.tail, shape.chamber_height + 13)])
     add("body", *bore(body, enclosed, shape.chamber_from, shape.chamber_diameter / 2, shape.chamber_height, shape.facets))
     add("nose", *loft([(-52, 6, 6, 13), (-18, 6, 5, 20), (-16, 9, 5, 22)]))
+    seat = 10.8 + (shape.waist - 12) * 16 / 44          # the front axle starts 0.7 mm beside the body, which is this much wider there
     for side, sign in (("left", -1), ("right", 1)):
-        add(f"front wing {side}", *prism(*aerofoil(-41, 18, 10, 2.4), *sorted((sign * 6, sign * 32))))
+        add(f"front wing {side}", *prism(*aerofoil(-41, 18, 10, 2.4, angle=shape.wing_angle), *sorted((sign * 6, sign * 32))))
         box(f"front end plate {side}", -42, -21, *sorted((sign * 32, sign * 33.2)), 4, 19)
         box(f"rear end plate {side}", 149.5, 166, *sorted((sign * 28, sign * 29.2)), 50, 64)
         box(f"pylon {side}", 151, 155.5, *sorted((sign * 6, sign * 7.5)), 48, 56.8)
         for axle, x, (inner, width) in (("front", 0.0, shape.front_wheel), ("rear", base, shape.rear_wheel)):
             middle = inner + width / 2
-            profile = [(1.55, -3), (3.5, -3), (3.5, -shape.web / 2), (r - shape.rim, -shape.web / 2), (r - shape.rim, -width / 2), (r, -width / 2),
-                       (r, width / 2), (r - shape.rim, width / 2), (r - shape.rim, shape.web / 2), (3.5, shape.web / 2), (3.5, 3), (1.55, 3)]
+            hub, disc = (sign * shape.dish * (width / 2 - half) for half in (3, shape.web / 2))
+            profile = [(1.55, hub - 3), (3.5, hub - 3), (3.5, disc - shape.web / 2), (r - shape.rim, disc - shape.web / 2), (r - shape.rim, -width / 2), (r, -width / 2),
+                       (r, width / 2), (r - shape.rim, width / 2), (r - shape.rim, disc + shape.web / 2), (3.5, disc + shape.web / 2), (3.5, hub + 3), (1.55, hub + 3)]
             mesh, enclosed, turned = ring([(p, sign * middle + q) for p, q in profile], shape.facets, (x, r))
             add(f"wheel {axle} {side}", mesh, enclosed)
             second[f"wheel {axle} {side}"] = turned * 1e-15
-        stub, enclosed = _pin(*sorted((sign * 10.8, sign * (shape.front_wheel[0] + shape.front_wheel[1] / 2 + 3))), (0.0, r))
+        stub, enclosed = _pin(*sorted((sign * seat, sign * _axle_end(shape.front_wheel, shape.dish))), (0.0, r))
         add(f"axle front {side}", stub, enclosed)
     add("rear wing", *prism(*aerofoil(149.5, 16, 58, 2.4), -28, 28))
-    half = shape.rear_wheel[0] + shape.rear_wheel[1] / 2 + 3
+    half = _axle_end(shape.rear_wheel, shape.dish)
     add("axle rear", *_pin(-half, half, (base, r)))
     return TestCar(merged(parts.values()), volume, second)
+
+
+def _axle_end(wheel, dish):
+    """Outer end of the hub."""
+    inner, width = wheel
+    return inner + width / 2 + 3 + dish * (width / 2 - 3)
 
 
 def _pin(y0, y1, centre, radius=1.5, facets=32):

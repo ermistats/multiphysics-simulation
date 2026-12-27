@@ -22,9 +22,9 @@ def on_gpu(function):
 
 def test_half_full_cells_do_not_tell_left_from_right():
     """At 4 mm the test car had 18 cells on one side only, because rounding decided on cells that are exactly half full."""
-    from sim4stem.geometry import testcar
+    import known_solids
     from sim4stem.geometry.car import analyse
-    solid = analyse(testcar.build().mesh, unit="m").flow_grid(1e-3)[0].solid
+    solid = analyse(known_solids.build().mesh, unit="m").flow_grid(1e-3)[0].solid
     solid = coarse_distance(solid | solid[:, ::-1], 4, road=True) <= 0
     assert solid.any() and (solid == solid[:, ::-1]).all()
 

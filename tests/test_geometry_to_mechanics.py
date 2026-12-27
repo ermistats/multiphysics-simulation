@@ -6,14 +6,15 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from sim4stem.geometry import car as cars, testcar
+from sim4stem.geometry import car as cars
+import known_solids
 from sim4stem.mechanics.vehicle import _Contact, _Equations, race
 from sim4stem.models import paper
 
 
 @pytest.fixture(scope="module")
 def analysed():
-    return cars.analyse(testcar.build().mesh, unit="m", density={"body": 0.19, "wheel": 1.15, "axle": 1.6, "*": 1.0})
+    return cars.analyse(known_solids.build().mesh, unit="m", density={"body": 0.19, "wheel": 1.15, "axle": 1.6, "*": 1.0})
 
 
 @pytest.mark.parametrize("angle", [-2, 0, 3])
@@ -39,7 +40,7 @@ def test_a_mesh_races_with_its_own_balance(analysed):
 
 
 def test_an_unknown_mass_is_refused():
-    bare = cars.analyse(testcar.build().mesh, unit="m")
+    bare = cars.analyse(known_solids.build().mesh, unit="m")
     with pytest.raises(ValueError, match="mass or density"):
         cars.vehicle_chassis(bare)
 
@@ -47,13 +48,13 @@ def test_an_unknown_mass_is_refused():
 @pytest.mark.parametrize("value", [190.0, 0.0, -1.0])
 def test_a_density_in_the_wrong_unit_is_refused(value):
     with pytest.raises(ValueError, match="g/cm3"):
-        cars.analyse(testcar.build().mesh, unit="m", density={"body": value})
+        cars.analyse(known_solids.build().mesh, unit="m", density={"body": value})
 
 
 def test_a_mesh_races_as_a_body_in_space(analysed):
     from sim4stem.mechanics import body
     shape = cars.body_shape(analysed)
-    assert (shape.front_track_mm, shape.rear_track_mm) == pytest.approx((54.0, 51.5), abs=0.01)       # testcar.Shape: 2 x (inner face + half the width)
+    assert (shape.front_track_mm, shape.rear_track_mm) == pytest.approx((54.0, 51.5), abs=0.01)       # known_solids.Shape: 2 x (inner face + half the width)
     assert 10 < shape.roll_gyration_mm < 30 < shape.yaw_gyration_mm < 75
     run = body.race(cars.engine_car(analysed, 0.985, 2.25), paper.cartridge(), cars.vehicle_chassis(analysed), shape, straight=True)
     assert run.lifted_time < 3e-3         # the paper's thrust starts at once, so the contact springs ring for a millisecond

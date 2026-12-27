@@ -158,13 +158,14 @@ class NestedTunnel(WindTunnel):
     side, above) between the body and the edge of each inner grid in body lengths; `margins` does
     the same for the tunnel. Below a body without a road the space above is used. `lattice` is the
     finest grid, so `on`, `corner`, forces and `lattice.observe` are in its cells, and
-    `lattice.grids` holds them all, outermost first.
+    `lattice.grids` holds them all, outermost first. Another `seed` gives another disturbance of the first
+    instant, and so another sample of the same wake.
     """
 
     def __init__(self, solid, cell, coarsen=1, speed=20.0, density=1.2, viscosity=AIR_VISCOSITY, wheels=(), road=True,
                  moving_road=True, reynolds=None, wraps=((0.08, 0.35, 0.1, 0.1), (0.25, 0.9, 0.3, 0.3)),
                  margins=(0.8, 1.7, 0.6, 0.75), lattice_speed=0.1, half_storage=False, yaw_deg=None, jet=None,
-                 still=False):
+                 still=False, seed=0):
         solid, near = self._read(solid, cell, coarsen, speed, density, viscosity, road, reynolds, lattice_speed, wheels)
         wind, sides = self._turn(yaw_deg, still)
         rolling = wind if road and moving_road else (0.0, 0.0, 0.0)
@@ -218,7 +219,7 @@ class NestedTunnel(WindTunnel):
             grid = NestedLattice(empty(shape), grid, seat, ground, seams)
         labels, distance, walls = self._fill(tuple(int(n) for n in shapes[0]), solid, near, wheels, road, rolling, jet)
         self.lattice = NestedLattice(labels, grid, seats[0], walls, seams, distance)
-        random = np.random.default_rng(0)
+        random = np.random.default_rng(seed)
         for grid in self.lattice.grids:                     # 1 % of noise, as in WindTunnel
             noise = random.random((*grid.shape, 3), np.float32)
             noise -= 0.5

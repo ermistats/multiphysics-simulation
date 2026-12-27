@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 
 from sim4stem.cli import main
-from sim4stem.geometry import car as cars, design, lightest, measure, rules, testcar
+from sim4stem.geometry import car as cars, design, lightest, measure, rules
+import known_solids
 from sim4stem.geometry.mesh import Mesh, merged, write_stl
 from sim4stem.mechanics.study import GRIP, QUICK
 from sim4stem.mechanics.vehicle import race
@@ -31,7 +32,7 @@ def pieces_of(mesh):
 
 @pytest.fixture(scope="module")
 def model():
-    return testcar.build()
+    return known_solids.build()
 
 
 @pytest.fixture(scope="module")
@@ -58,8 +59,8 @@ def boxed(model):
     pieces = pieces_of(model.mesh)
     pieces.pop("nose")
     (x0, x1), (_, half), (z0, z1) = BOX
-    block, volume = testcar.loft([(x0, half, z0, z1), (x1, half, z0, z1)])
-    block, _ = testcar.bore(block, volume, 107.0, 9.1, 33.0, 96)
+    block, volume = known_solids.loft([(x0, half, z0, z1), (x1, half, z0, z1)])
+    block, _ = known_solids.bore(block, volume, 107.0, 9.1, 33.0, 96)
     pieces["body"] = Mesh(block.vertices * 1e-3, block.faces, names=("body",))
     return analysed(merged(pieces.values()))
 
@@ -157,8 +158,8 @@ def test_no_other_place_of_the_cargo_leaves_less(boxed):
 def test_a_body_that_narrows_to_the_rear_holds_the_cargo_the_other_way_round(model):
     """Half width 28 mm up to x = 40, then down to 13: the 55 mm end can only be in front, because the plate must start behind the front axle."""
     pieces = pieces_of(model.mesh)
-    block, volume = testcar.loft([(-16, 28, 5, 47), (40, 28, 5, 47), (100, 13, 5, 47), (157, 13, 5, 47)])
-    block, _ = testcar.bore(block, volume, 107.0, 9.1, 33.0, 96)
+    block, volume = known_solids.loft([(-16, 28, 5, 47), (40, 28, 5, 47), (100, 13, 5, 47), (157, 13, 5, 47)])
+    block, _ = known_solids.bore(block, volume, 107.0, 9.1, 33.0, 96)
     pieces["body"] = Mesh(block.vertices * 1e-3, block.faces, names=("body",))
     turned = lightest.lightest(analysed(merged(pieces.values())))
     front, _, narrow_in_front = turned.cargo
@@ -254,7 +255,7 @@ def test_a_heavy_car_can_use_every_gram(model):
 def test_paint_covers_the_outside_only(car, model):
     """The loft before boring has the same outside, less the chamber's mouth. 0.05 mm of it weighs what docs/ideas/geometry.md says."""
     corners = np.array([(-16, 9, 5, 22), (28, 12, 4, 28), (40, 14, 3.5, 34), (98, 28.5, 3.5, 47), (111, 14, 14, 48), (157, 13, 22, 48)], float)
-    skin = measure.area(testcar.loft([tuple(c) for c in corners])[0]) - np.pi * 9.1 ** 2
+    skin = measure.area(known_solids.loft([tuple(c) for c in corners])[0]) - np.pi * 9.1 ** 2
     area, mass = design.paint(car, 5e-5)
     assert 1e6 * area == pytest.approx(skin, rel=1e-3) and 1e3 * mass == pytest.approx(1.2 * skin * 0.05e-3, rel=1e-3)
     assert 1e4 * area == pytest.approx(232, abs=0.5)
@@ -269,7 +270,7 @@ def test_joints_are_the_shortest_bars():
 # --- what is refused or noted -------------------------------------------------------------
 
 def test_a_body_without_room_for_the_cargo_is_refused():
-    narrow = analysed(testcar.build(replace(testcar.Shape(), pod_half_width=24.0)).mesh)
+    narrow = analysed(known_solids.build(replace(known_solids.Shape(), pod_half_width=24.0)).mesh)
     with pytest.raises(ValueError, match=r"does not fit in this body \(T4.2\): it is 3.5 mm too narrow"):
         lightest.lightest(narrow)
 
@@ -279,7 +280,7 @@ def test_other_impossible_input_is_refused(model, car):
         with pytest.raises(ValueError, match="wall of .* is not possible"):
             lightest.lightest(car, wall=wall)
     pieces = pieces_of(model.mesh)
-    whole, _ = testcar.loft([(-0.016, 0.009, 0.005, 0.022), (0.156, 0.028, 0.022, 0.048)])
+    whole, _ = known_solids.loft([(-0.016, 0.009, 0.005, 0.022), (0.156, 0.028, 0.022, 0.048)])
     unbored = {**pieces, "body": Mesh(whole.vertices, whole.faces, names=("body",))}
     with pytest.raises(ValueError, match="No cartridge chamber"):
         lightest.lightest(analysed(merged(unbored.values())))
@@ -296,7 +297,7 @@ def test_other_impossible_input_is_refused(model, car):
 
 
 def test_a_flat_body_fails_the_cargo_rule_without_a_crash(boxed):
-    flat, _ = testcar.loft([(0, 0.030, 0.005, 0.013), (0.150, 0.030, 0.005, 0.013)])
+    flat, _ = known_solids.loft([(0, 0.030, 0.005, 0.013), (0.150, 0.030, 0.005, 0.013)])
     assert rules.virtual_cargo(flat, 0.130) == -np.inf
 
 

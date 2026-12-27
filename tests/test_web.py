@@ -18,7 +18,8 @@ import pytest
 
 from sim4stem.cfd import tunnel
 from sim4stem.cfd.shapes import Wheel
-from sim4stem.geometry import car as cars, mesh, testcar
+from sim4stem.geometry import car as cars, mesh
+import known_solids
 
 ROOT = Path(__file__).parents[1]
 WEB = ROOT / "web"
@@ -35,7 +36,7 @@ except ImportError:
 
 @pytest.fixture(scope="module")
 def shipped():
-    return json.loads((WEB / "testcar.json").read_text())
+    return json.loads((WEB / "check.json").read_text())
 
 
 @pytest.fixture(scope="module")
@@ -46,14 +47,14 @@ def solid(shipped):
 
 @pytest.fixture(scope="module")
 def geometry():
-    return cars.analyse(testcar.build().mesh, unit="m")
+    return cars.analyse(known_solids.build().mesh, unit="m")
 
 
 def node(script, *inputs):
     return subprocess.run(["node", "--input-type=module", "-e", script, *map(str, inputs)], capture_output=True, check=True, cwd=WEB).stdout
 
 
-def test_shipped_car_is_the_generated_one(shipped, solid, geometry):
+def test_the_block_of_the_check_page_is_the_one_of_the_tests(shipped, solid, geometry):
     voxels, wheels = geometry.flow_grid(shipped["cell"])
     assert (voxels.solid == solid).all()
     for kept, made in zip(shipped["wheels"], wheels, strict=True):
@@ -103,7 +104,7 @@ class Kept:
 GRID = """
 import { readFileSync, writeFileSync } from 'node:fs';
 import { distances, tunnel, withDiscs } from './tunnel.js';
-const [, from, to] = process.argv, { shape, cell, wheels } = JSON.parse(readFileSync('testcar.json'));
+const [, from, to] = process.argv, { shape, cell, wheels } = JSON.parse(readFileSync('check.json'));
 const solid = new Uint8Array(readFileSync(from)), made = tunnel({ solid, shape, cell }, distances({ solid, shape }), 6, wheels);
 writeFileSync(to, Buffer.concat([Buffer.from(made.labels), Buffer.from(made.cells.buffer)]));
 writeFileSync(to + 'discs', withDiscs({ solid, shape, cell, wheels }).solid);
@@ -151,7 +152,7 @@ console.log(JSON.stringify({ shape, wheels, leaking, unit: car.unit }));
 def test_browser_reads_an_stl_like_python(geometry, tmp_path):
     """The test car, lying on its back with its length along y, comes out as the same solid cells."""
     turn = np.array([[0, 1, 0], [1, 0, 0], [0, 0, -1.0]])
-    mesh.write_stl(testcar.build().mesh.placed(turn, (0.3, 0.1, 0.7)), tmp_path / "car.stl", 1000)
+    mesh.write_stl(known_solids.build().mesh.placed(turn, (0.3, 0.1, 0.7)), tmp_path / "car.stl", 1000)
     found = json.loads(node(READ, tmp_path / "car.stl", tmp_path / "solid"))
     voxels, wheels = geometry.flow_grid(0.5e-3, cartridge=False)
     mine = np.fromfile(tmp_path / "solid", np.uint8).reshape(found["shape"]).astype(bool)

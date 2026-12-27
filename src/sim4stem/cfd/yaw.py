@@ -20,8 +20,8 @@ The tunnel has no turning air, so the car is bent instead: a parabola gives ever
 that it has while the straight car turns (`bent`). Left out are the pull of the air's own curved path on the body,
 about a twentieth of W, and the side force of turning, worth less than 0.1 ms.
 
-The readings are computed in the nested tunnel on the generated test car (geometry/testcar.py), so for any other
-car the numbers are borrowed.
+The readings are computed in the nested tunnel on a generated car that is no longer used, so for any real
+car the numbers are borrowed until its own runs replace them.
 """
 
 from dataclasses import replace
@@ -75,7 +75,7 @@ def damping(turning):
 
 
 def in_yaw(shape=Shape()):
-    """This Shape with the air of the test car on it."""
+    """This Shape with that air on it."""
     found = fit(READINGS)[0]
     return replace(shape, yaw_about_mm=ABOUT_MM, yaw_damping_cm4=damping(TURNING)[0],
                    **{name: found[name] for name in ("side_area_cm2", "yaw_volume_cm3", "yaw_drag")})
