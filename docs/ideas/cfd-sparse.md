@@ -16,7 +16,7 @@
 - **Walls stand where the CAD is,** not at the nearest cell. The 13 bundles of lattice lines are drawn through the triangles, and each link knows how much of it lies in the air.
 - **An edge thinner than a cell stays closed.** A link that is cut although both its ends are in air is a wall on both sides.
 - **A gap thinner than a cell** is open where a cell's centre lies in it, and closed elsewhere. Air that nothing connects to the outside counts as solid.
-- **Wheels** keep the shape they have and their skin slides along itself. The rim is round, so that is exact for it. The spokes keep their place, which is an approximation. **The outer discs stand still:** in the CAD file they touch the axles (within 0.01 mm) and are 0.5 mm away from the wheels. A body of a wheel that touches a fixed part and not the rolling one does not turn. Every flight before 27 December, 22:30, spun them, `second` included. Their friction is under 0.15 cm²; what their edge does to the pressure (8.9 cm² on wheels and discs) is not known yet. Between wheel and road the wedge is filled with cells at rest where it is lower than 0.25 mm or two cells, whichever is more.
+- **Wheels** keep the shape they have and their skin slides along itself. The rim is round, so that is exact for it. The spokes keep their place, which is an approximation. **The outer discs stand still:** in the CAD file they touch the axles (within 0.01 mm) and are 0.5 mm away from the wheels. A body of a wheel that touches a fixed part and not the rolling one does not turn. Every flight before 27 December, 22:30, spun them, `second` included. Their friction is under 0.15 cm²; what their edge does to the pressure was flown at 1 mm: with still discs the car reads 19.18 ± 0.03 cm² instead of 19.42 ± 0.02, 1.2 % less, and its lift is 0.85 cm² smaller. The wheels themselves hardly change; the body and the rear wing feel it most. Between wheel and road the wedge is filled with cells at rest where it is lower than 0.25 mm or two cells, whichever is more.
 - **No turbulence model.** The limiter of the collision takes out what the cells cannot hold. y+ is written out everywhere.
 - **Statistics are added up on the GPU:** mean and products of velocity and pressure in every cell; pressure, its fluctuation and friction in every cell at a wall; force on every link that a wall cuts.
 - **Friction** is the slope of the mean speed at the first cell plus what the gusts carry towards the wall (-u'v'). **Pressure** is what else the links feel. The sum is the links' own, exact force.
@@ -89,7 +89,7 @@ Three things were wrong where a seam meets a wall. Each was found by weighing a 
 
 - **The price, in smooth flow.** Each wall face jumps by the staircase of its cells, so what is due at a wall is shared among the neighbouring cells of the seam. Flow through a round pipe that crosses two seams then has an error of 0.5 to 0.6 % in its speed at a radius of 9 cells and 0.2 % at 18, against 0.2 to 0.4 % and 0.04 to 0.09 % with seams that count nothing. It falls more slowly than with the square of the cell. In length of pipe that is 0.07 cells per seam.
 - **The faults that were planted** in the new code (eight of them) are all noticed by the tests, and so is the one that no test saw before: third cumulants that are not rescaled at a seam.
-- **None of this has flown on the car yet.**
+- **A grid that ends inside a body.** The first flight of this on the car diverged after half a length. In narrow places beside the wheels a sheet of coarse cells was left between the seam and a wing's wall, next to fine cells that already step the same air. It was paid for all that crossed the seam, but nobody asked for its pressure, which ran away. Now clusters of cells that hold only solid count as present, and that air belongs to the fine grid alone. On pieces of the car at the same cells the density then stays within 0.12 for a whole length. <!-- CARCHECK -->
 
 ### Why the air's momentum disagreed with the links (computed)
 
@@ -163,6 +163,7 @@ The body most like our car that has published measurements: a box with a rounded
 | 3 mm cells (computed, repaired seams) | 0.669 ± 0.003 | |
 | 1.5 mm | 0.602 ± 0.004 | |
 | 1 mm (16-bit, 9 lengths averaged) | 0.520 ± 0.002 | 1.36 |
+| 1 mm (32-bit, 8 lengths) | 0.509 ± 0.001 | |
 | **0.5 mm** (16-bit, 8 lengths, 12.3 million cells) | **0.490 ± 0.004** | 1.40 |
 
 **The solver reads 19 % above one laboratory and 31 % above the other,** at the cells and the length of our car. The two laboratories differ from each other by 10 %.
@@ -171,7 +172,8 @@ The body most like our car that has published measurements: a box with a rounded
 - **It does not look finished, and finer cells alone may not be enough.** If each halving of the cell halves the last step, the drag ends near 0.46, if it quarters it, near 0.48 (a guess at a trend from two flights, not a result).
 - **How the excess is split between nose and base is not known.** It depends on where the pressure is counted from: the base reads 0.174 from the pressure beside the body, 0.221 from the resting air and 0.271 from the inlet, against 0.185 and 0.189 published, and neither paper says where its zero is. The total does not depend on it, nor do changes between flights.
 - **What is not known about the measurements:** the radius of the nose (ours is that of the classical body, 25 mm), where the legs stand, whether their drag was taken off (the balance holds the body through them, so probably not), and how quiet the air was (under 1 % and under 0.5 % of turbulence; ours has none).
-- These two flights are in 16-bit storage, so they have no balance of momentum.
+- **The account closes on this body:** at 1 mm in 32-bit the air's momentum gives 0.505 and the links 0.509, between -1.2 and -0.3 % at four sections. So the excess is no error of the force. The 16-bit flight read 0.011 more; the one at 0.5 mm has no 32-bit twin yet.
+- Its left and right sides read the same drag on the rounded edge to 0.0001. A flight with finer cells on one side only can therefore tell very small differences.
 
 **What it means for the 16.5 cm² of our car.**
 
