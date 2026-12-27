@@ -8,7 +8,8 @@
                         steps use up the two layers, so nothing is interpolated in time
     interpolation       compact and quadratic (Kutscher, Geier & Krafczyk 2018): velocities at the
                         eight corners of a cube plus differences of the strain rates that the
-                        stresses carry; density trilinear. Higher cumulants restart from zero
+                        stresses carry; density and third-order cumulants trilinear. Higher
+                        cumulants restart from zero
 
 The grids are staggered: a coarse cell centre is the middle of eight fine cells, and the two
 layers of fine cells at a seam lie a quarter of a coarse cell either side of a coarse corner.

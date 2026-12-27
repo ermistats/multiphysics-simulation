@@ -172,7 +172,7 @@ fn collide(f: ptr<function, array<f32, 27>>, tau0: f32) {
     let diffusion = 2.0 / 3.0 * (1 / r - 0.5);
     let scale = 1 / (2 - 7 * r + 5 * rr);
     let A = select(0.0, diffusion * (4 + 2 * r - 3 * rr) * scale * rho, thin);
-    let B = select(0.0, diffusion * (4 + 28 * r - 14 * rr) * scale * r, thin);
+    let B = select(0.0, 0.5 * diffusion * (4 + 28 * r - 14 * rr) * scale * r, thin);
     let cyz = B * yz; let cxz = B * xz; let cxy = B * xy;         // fourth-order cumulants after collision
     xx = (da + db + t) / 3;
     yy = xx - da;
