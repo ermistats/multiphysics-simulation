@@ -49,7 +49,7 @@ A complete car for the World Finals class, from its CAD file: 17 parts, 5.3 mill
 - The wall round the chamber reads 2.995 mm where 3.0 is asked (T5.5). That is the accuracy of the triangles.
 - **The front wing reaches 41.4 mm ahead of plane A where 40 is allowed (T8.2),** in the middle of the car, 11 mm above the track. Look at this one before the car is made.
 
-**One open question:** in the file the outer discs of the wheels sit on the axles and stand still. Our check counts them as parts of the wheels. If they are fixed parts, they reach 1.5 mm further out than the wheels, and two more limits (T7.10, front and rear) would not be met unless T7.12, on wheel supports, allows it. Read both articles with this in mind.
+**The outer discs hang too low.** In the file they sit on the axles and stand still. T7.10 allows wheel supports to cover a wheel, but T3.7 wants 1.5 mm of air under every part except the wheels, with a full cartridge in the car, at 10 points per millimetre, rounded up (2026 regulations, read at the source). The discs are 27.5 mm wide and hang 0.50 mm above the track. A disc of 25.5 mm would do, or one that turns with its wheel. Our own check still counts the discs as parts of the wheels and does not see this. The two axle parts have 1.55 mm, so they pass by 0.05.
 
 The mass cannot be told from the file. On the scales the car has 51.0 g, and the rules ask for 48.0 at least (T3.6).
 

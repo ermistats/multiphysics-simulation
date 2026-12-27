@@ -106,8 +106,8 @@ The added drag is taken as c · √(S q T), with S the flat back, q the wind's d
 
 | | Published | Ours | Verdict |
 |---|---|---|---|
-| Drag coefficient, first laboratory | 0.412 in a tunnel of our size. It repeats within 0.002, but how exact the balance is at so small a force is not shown. The legs' drag is very probably included ([2025][ahmed1]) | 0.669 (3 mm cells), 0.602 (1.5 mm), 0.520 (1 mm, one run), legs included | **Disagrees.** Too high by 26 % at 1 mm, and falling with finer cells |
-| Second laboratory, same body | 0.375 ± 0.001 in a smaller tunnel, checked with weights; 0.367 in a tunnel of our size, by our conversion ([2024][ahmed2]) | The same | **Disagrees.** Too high by 39 to 42 % at 1 mm |
+| Drag coefficient, first laboratory | 0.412 in a tunnel of our size. It repeats within 0.002, but how exact the balance is at so small a force is not shown. The legs' drag is very probably included ([2025][ahmed1]) | 0.669 (3 mm cells), 0.602 (1.5 mm), 0.520 (1 mm), 0.490 ± 0.004 (0.5 mm), legs included | **Disagrees.** Too high by 19 % at 0.5 mm, and falling with finer cells. The reversed flow behind it is 1.40 heights long, published 1.36 |
+| Second laboratory, same body | 0.375 ± 0.001 in a smaller tunnel, checked with weights; 0.367 in a tunnel of our size, by our conversion ([2024][ahmed2]) | The same | **Disagrees.** Too high by 31 % at 0.5 mm |
 
 Aim for 0.37 to 0.41 and trust the lower number more. The 0.520 is the first run with 1 mm cells and repaired joins. It stores the flow in 16 bits, so it could not check itself against the momentum that the air loses. Nothing says yet where the numbers stop falling.
 
