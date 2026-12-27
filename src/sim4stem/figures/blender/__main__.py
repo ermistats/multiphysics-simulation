@@ -2,6 +2,8 @@
 """python -m sim4stem.figures.blender --data out/car --tag fine [name ...]: draw the car and its air again."""
 
 import argparse
+import signal
+import sys
 from pathlib import Path
 import tempfile
 import time
@@ -22,12 +24,16 @@ def main(argv=None):
     parser.add_argument("--width", type=int, default=studio.SIZE[0])
     parser.add_argument("--samples", type=int, default=256)
     parser.add_argument("--frames", type=int, help="draw at most this many new frames of the film and stop; run again to go on")
+    parser.add_argument("--film-width", type=int, default=film.SIZE[0])
+    parser.add_argument("--film-samples", type=int, default=32)
+    parser.add_argument("--instants", type=int, help="only the first so many instants of the film")
     parser.add_argument("--processor", action="store_true", help="draw without the graphics card")
     given = parser.parse_args(argv)
     unknown = [name for name in given.names if name not in drawn]
     if unknown:
         parser.error(f"no picture {', '.join(unknown)}; there is {', '.join(drawn)}")
     given.folder.mkdir(parents=True, exist_ok=True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))         # so that Blender is stopped with us and not left behind
     with tempfile.TemporaryDirectory() as spare:
         scratch = given.scratch or Path(spare)
         scratch.mkdir(parents=True, exist_ok=True)
@@ -39,7 +45,7 @@ def main(argv=None):
             if name in PICTURES:
                 studio.keep(PICTURES[name](case), given.folder / f"car-{name}.jpg")
             else:
-                film.film(case, given.folder, given.frames)
+                film.film(case, given.folder, given.frames, (given.film_width, round(given.film_width * 9 / 32) * 2), given.film_samples, given.instants)
             print(f"{name}: {time.time() - start:.0f} s", flush=True)
 
 

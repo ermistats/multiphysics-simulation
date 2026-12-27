@@ -31,7 +31,11 @@ For every race write the time, the speed and the weight of the filled cartridge.
 
 ## 3. From above, 1 minute
 
-Hold the phone above the track, 2 to 5 m from the start, and film one race. Does the car swing 25-40 mm from side to side, nose turning about 3 degrees? The model says so. Yes or no is enough.
+Hold the phone above the track, 12 to 18 m from the start, and film one race. Has the car moved sideways? The model says 25 to 43 mm there, less before that, with the nose never more than 2 degrees off. How far depends on how straight the wheels and the thrust are, which is assumed, so note the side and the size if you can. Yes or no is enough.
+
+## 4. The front wheels, 1 minute
+
+Put the phone on the floor beside the track, 8 to 12 m from the start, level with the wheels, and film one race. Do the front wheels stay on the track? The wind tunnel gives the car lift at the front. If two thirds of it are real, the front wheels come up at about 25 m/s, just after the thrust ends, and stay up. Lift has not been checked against any measurement, so only the film can tell. Yes or no is enough.
 
 ## Then
 

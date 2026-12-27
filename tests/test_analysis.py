@@ -154,6 +154,9 @@ def test_sentences_follow_the_numbers(run_a):
     assert there[0].startswith("Car B is 103.2 ms faster than car A")
     assert back[0].startswith("Car A is 103.2 ms slower than car B")
     assert "Air drag" in there[1] and "faster" in there[1] and "slower" in back[1]
+    # A and B: -103.2 ms together, -103.3 one at a time. Two small changes do not affect each other to 0.1 ms.
+    slight = explain.explain_difference(A, {**A, "mass_g": A["mass_g"] + 0.5, "incline_percent": 2.5}).sentences
+    assert there[-1].endswith("because the inputs affect each other.") and slight[-1].endswith(" ms.") and "affect" not in slight[-1]
     same = explain.explain_difference(A, dict(A))
     assert same.parts == {} and "same time" in same.sentences[0] and len(same.sentences) == 1
     # A car that never slows down is not told that it does.
@@ -221,7 +224,7 @@ def test_measurements_reduce_doubt_only_where_they_look():
 
 def test_the_doubts_quoted_in_the_report(slopes_a):
     """docs/ideas/analysis.md: CFD drag of 10 % is 28 ms, and one cartridge instead of the mean is 35 ms."""
-    flat = ensemble.inputs()
+    flat = ensemble.inputs(paper.CAR_A)
     rows = {label: size for label, size, *_ in uncertainty.propagate(slopes_a.slopes, flat).rows}
     assert 1e3 * rows["air drag (CFD)"] == pytest.approx(28.2, abs=0.2)
     one = uncertainty.propagate(slopes_a.slopes, flat, uncertainty.CARTRIDGE_SOURCES)

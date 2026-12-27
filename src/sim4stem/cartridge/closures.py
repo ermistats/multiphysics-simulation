@@ -11,7 +11,7 @@ calibration is STAND_FIT, to a published thrust curve.
 import argparse
 
 from ..dynamics.trajectory import race
-from ..models.paper import CAR_A
+from ..models.car import CAR
 from .transient import TransientCartridge
 
 # Published 8 g stand curve, mean of four trials whose peaks span 7.7-9.9 N (s, N). Digitised from the chart
@@ -54,16 +54,16 @@ RANGES = (
 )
 
 
-def cartridge(car=CAR_A, moving=True, **settings):
+def cartridge(car=CAR, moving=True, **settings):
     """The cartridge as it empties behind this car (or, not moving, on a stand)."""
     return TransientCartridge(moving_kg=car.loaded_kg + car.rotational_kg if moving else None, **settings)
 
 
-def finish_time(car=CAR_A, **settings):
+def finish_time(car=CAR, **settings):
     return race(car, cartridge(car, **settings)).finish_time
 
 
-def compare(car=CAR_A, steps=STEPS):
+def compare(car=CAR, steps=STEPS):
     """[(name, cartridge, finish time)] for each closure."""
     found = []
     for name, settings in steps:
@@ -72,7 +72,7 @@ def compare(car=CAR_A, steps=STEPS):
     return found
 
 
-def sensitivity(car=CAR_A, baseline=STAND_FIT, ranges=RANGES):
+def sensitivity(car=CAR, baseline=STAND_FIT, ranges=RANGES):
     """(baseline time, [(setting, low, high, time change at low, at high, basis)]), the widest first. Seconds."""
     centre = finish_time(car, **baseline)
     rows = [(key, low, high, *(finish_time(car, **{**baseline, key: value}) - centre for value in (low, high)), basis)
@@ -82,12 +82,11 @@ def sensitivity(car=CAR_A, baseline=STAND_FIT, ranges=RANGES):
 
 def main(argv=None):
     argparse.ArgumentParser(prog="python -m sim4stem.cartridge.closures", description="The car with every cartridge model.").parse_args(argv)
-    from ..models.car import CAR
     print(f"{'closure':49s} {'N s':>6} {'peak N':>7} {'burn s':>7} {'m/s':>5} {'heat J':>7} {'shell K':>8} race s")
-    for name, c, time in compare(CAR):
+    for name, c, time in compare():
         print(f"{name:49s} {c.impulse:6.3f} {c.peak_thrust:7.2f} {c.burn_time:7.3f} {c.exhaust_velocity:5.0f} "
               f"{c.heat_j[-1]:7.0f} {-c.shell_drop_k:8.1f} {time:.4f}")
-    centre, rows = sensitivity(CAR)
+    centre, rows = sensitivity()
     print(f"\nbaseline {centre:.4f} s\n{'setting':22s} {'low':>8} {'high':>8} {'ms at low':>10} {'ms at high':>10}")
     for key, low, high, at_low, at_high, basis in rows:
         print(f"{key:22s} {low:8g} {high:8g} {at_low * 1e3:10.1f} {at_high * 1e3:10.1f}  {basis}")

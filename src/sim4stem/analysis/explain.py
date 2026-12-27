@@ -232,8 +232,9 @@ def _difference_sentences(d, names):
             text += f"; half of that has built up by {_reached(d.marks, d.along[name], 0.5):.0f} m"
         out.append(text + ".")
     if len(d.parts) > 1:
-        out.append(f"The parts add up to {sum(d.parts.values()) * 1e3:+.1f} ms; switched one at a time they would give "
-                   f"{sum(d.alone.values()) * 1e3:+.1f} ms, because the inputs affect each other.")
+        together, alone = (f"{sum(shares.values()) * 1e3:+.1f} ms" for shares in (d.parts, d.alone))
+        out.append(f"The parts add up to {together}" + ("." if alone == together else
+                   f"; switched one at a time they would give {alone}, because the inputs affect each other."))
     widest = int(np.argmax(np.abs(d.gap)))
     if abs(d.gap[widest]) > abs(d.gap[-1]) + 5e-5:
         out.append(f"The gap was wider earlier: {_ms(d.gap[widest])} at {d.marks[widest]:.0f} m.")

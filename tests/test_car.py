@@ -1,9 +1,14 @@
 # © 2026 Ermis Tatsis. All rights reserved.
 """The car that everything starts from must be the one in the CAD file."""
 
+import inspect
+
 import pytest
 
+from sim4stem.analysis import ensemble
+from sim4stem.cartridge import closures
 from sim4stem.geometry import car as cars, own
+from sim4stem.mechanics import study
 from sim4stem.models import car, full, paper
 
 
@@ -15,6 +20,14 @@ def test_forecast_starts_from_the_papers_model_and_adds_four_layers():
 
 def test_drag_force_belongs_to_the_drag_area():
     assert 1e4 * car.CAR.drag_area_m2 == pytest.approx(car.DRAG_AREA_CM2, rel=1e-3)
+
+
+def test_whoever_names_no_car_gets_this_one():
+    world = study.World()
+    assert (world.car, world.chassis, world.line) == (car.CAR, car.CHASSIS, car.LINE)
+    assert ensemble.inputs() == ensemble.inputs(car.CAR)
+    for study_of in (closures.cartridge, closures.finish_time, closures.compare, closures.sensitivity):
+        assert inspect.signature(study_of).parameters["car"].default == car.CAR
 
 
 @pytest.mark.slow

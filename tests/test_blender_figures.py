@@ -287,3 +287,35 @@ def test_a_line_that_goes_round_and_round_is_cut_there():
     ball = np.stack([0.004 * np.sin(turn), 0.004 * (1 - np.cos(turn)), 0 * turn], axis=1)
     found = lines.unwound([(np.concatenate([straight, ball[1:]]), np.ones(1599)), (straight, np.ones(400)), (ball, np.ones(1200))])
     assert len(found) == 2 and np.ptp(found[0][0][:, 0]) > 0.17 and np.ptp(found[0][0][:, 1]) < 1e-3 and len(found[1][0]) == 400
+
+
+def test_the_drag_along_the_car_leaves_out_the_patches_and_says_how_much(tmp_path):
+    x = np.linspace(-0.05, 0.2, 6)
+    drag = np.zeros((6, 3, 2))
+    drag[..., 0, 0], drag[..., 1, 1], drag[..., 2, 0] = np.linspace(0, 10e-4, 6)[:, None].T, np.linspace(0, 1e-4, 6), np.linspace(0, 0.8e-4, 6)
+    np.savez(tmp_path / "along_a.npz", x=x, drag=drag, names=np.array(["body", "wing", "contact"]), lengths=2.0)
+    held = data.along(tmp_path, "a")
+    assert held.drag[-1] == pytest.approx([10e-4, 1e-4]) and held.contact == pytest.approx(0.8e-4) and held.lengths == 2
+    np.savez(tmp_path / "along_b.npz", x=x, drag=drag, names=np.array(["contact", "body", "wing"]))
+    with pytest.raises(ValueError, match="contact patches"):
+        data.along(tmp_path, "b")
+
+
+def test_a_frame_cut_off_in_the_middle_counts_as_missing(tmp_path):
+    from PIL import Image
+    Image.fromarray(np.random.default_rng(0).integers(0, 255, (90, 160, 3), np.uint8)).save(tmp_path / "a.jpg")
+    whole = (tmp_path / "a.jpg").read_bytes()
+    (tmp_path / "b.jpg").write_bytes(whole[:len(whole) // 2])
+    assert film.drawn(tmp_path / "a.jpg") and not film.drawn(tmp_path / "b.jpg") and not film.drawn(tmp_path / "c.jpg")
+
+
+def test_the_wedge_under_a_wheel_carries_no_pressure(tmp_path):
+    vertices, faces = sphere()
+    ball = 0.014 * vertices + (0, 0, 0.014)
+    both = np.concatenate([ball, ball + (0.1, 0, 0)]).astype(np.float32)
+    np.savez(tmp_path / "surface_a.npz", vertices=both, faces=np.concatenate([faces, faces + len(ball)]), part=np.repeat([0, 1], len(faces)),
+             names=np.array(["round", "other"]), cp=np.full(len(both), 0.3), friction=np.zeros((len(both), 3)))
+    (tmp_path / "parts.json").write_text('{"round": {"group": "Front wheels"}}')
+    cp = pictures.even_pressure(pictures.Case(tmp_path, "a", tmp_path, tmp_path))
+    low = both[:, 2] < pictures.SHUT
+    assert np.isnan(cp[:len(ball)]).tolist() == low[:len(ball)].tolist() and low.any() and cp[len(ball):] == pytest.approx(0.3)

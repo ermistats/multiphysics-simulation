@@ -6,7 +6,7 @@ Coupled simulation of small vehicles driven by a high-pressure two-phase gas dis
 
 ## What it computes
 
-**The air round a real car.** The car comes straight from its CAD file: 17 parts, wheels rolling on a moving road, 20 m/s. The air is solved on the GPU with a lattice Boltzmann method, 0.5 mm cells on the whole surface, and drawn in Blender. These are early results: how accurate the drag is on a car-like body is still being tested (`docs/ROADMAP.md`).
+**The air round a real car.** The car comes straight from its CAD file: 17 parts, wheels rolling on a moving road, 20 m/s. The air is solved on the GPU with a lattice Boltzmann method and drawn in Blender. The cells are 0.25 mm on the wings, the line guides and the sharp edges and 0.5 mm on the rest of the surface. The drag area is 16.5 cm², more than half of it from the wheels. How far to trust that number is in [docs/ideas/cfd-sparse.md](docs/ideas/cfd-sparse.md).
 
 ![The car taken apart, with the drag of each part](docs/images/car-parts.jpg)
 
@@ -22,7 +22,7 @@ The vortices go on behind the car. They stop in the picture where the cells beco
 
 ![Thrust, pressure, temperature and gas left](docs/images/cartridge.png)
 
-**The race, and why it takes as long as it does.** 20 m in 1.032 s with the paper's model. The shape is from the CAD file and the drag, 16.65 cm², from an early run of the fine wind tunnel with 0.5 mm cells, which is still being checked; the weight, 48.0 g, and the friction are assumed until they are measured (`models/car.py`).
+**The race, and why it takes as long as it does.** 20 m in 1.032 s with the paper's model. The shape is from the CAD file and the drag, 16.54 cm², from the wind tunnel above; the weight, 48.0 g, and the friction are assumed until they are measured (`models/car.py`).
 
 | | |
 |---|---|
@@ -91,7 +91,7 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 ```
 
 ```bash
-.venv/bin/python -m sim4stem race --mass 50 --drag 0.544
+.venv/bin/python -m sim4stem race --mass 50 --drag 0.404
 ```
 
 | Command | Answers |
@@ -100,8 +100,8 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 | `sim4stem explain` | Where does its time go, and what is each input worth? |
 | `sim4stem compare --with drag=0.8 --with mass=48` | Why is the changed car faster or slower? |
 | `sim4stem mesh car.blend --density body=0.19 --weighed wheel=1.75` | What does the 3D model say? |
-| `sim4stem versions old.stl new.stl --density body=0.19 --density '*=1' --drag 0.544 --incline 2.25` | What did a redesign move, and what is each move worth? |
-| `sim4stem lightest car.stl --density body=0.19 --density '*=1' --drag 0.544 --incline 2.25` | How light may the body get, and which grams should go first? |
+| `sim4stem versions old.stl new.stl --density body=0.19 --density '*=1' --drag 0.404 --incline 2.25` | What did a redesign move, and what is each move worth? |
+| `sim4stem lightest car.stl --density body=0.19 --density '*=1' --drag 0.404 --incline 2.25` | How light may the body get, and which grams should go first? The body must be a closed solid; the one in our car's file still has open edges |
 | `sim4stem cartridge` | How much does the cartridge model matter? |
 | `sim4stem effects` | What do slip, lift-off, weave, bearings and joints cost? |
 | `sim4stem full` | What does each layer of physics do to the time? |
@@ -116,7 +116,7 @@ uv venv --python 3.12 && uv pip install -e ".[dev,gpu,geometry,plots]"
 
 ## Checked against
 
-* **The manuscript (draft v6).** Written from its equations alone, the engine returns the results printed in it for both of its example cars: finish times, peak and finish speeds, thrust, drag and the liquid run-out point (`tests/test_paper_model.py`).
+* **The manuscript (draft v6).** Written from its equations alone, the code returns the results printed in it for both of its example cars: finish times, peak and finish speeds, thrust, drag and the liquid run-out point (`tests/test_paper_model.py`).
 * **The website.** Both calibrated models return the website's own pinned times (`tests/test_site_models.py`).
 
 ## Rules of this repository

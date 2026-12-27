@@ -22,11 +22,11 @@ from scipy.optimize import brentq
 from .. import air
 from ..cartridge import table
 from ..models import paper, site
+from ..models.car import CAR, CHASSIS, LINE
 from . import bench
 from .lateral import Alignment, weave
 from .resistance import BallBearing, HardWheel, Measured, PlainBush, TestedWheel, Toe, Together, TrackJoints, Windage
-from .tether import Line
-from .vehicle import GRAVITY, Chassis, TimedThrust, race
+from .vehicle import GRAVITY, TimedThrust, race
 
 QUICK = {"step": 5e-3, "rtol": 1e-6, "atol": 1e-8, "samples": 800}      # within 0.01 ms of the default settings
 GRIP = (0.36, 0.30)
@@ -46,10 +46,10 @@ def grade(car, force_n):
 
 
 class World:
-    """A car with the paper's propulsion and drag, or with the website's and a constant force."""
+    """A car with the paper's propulsion, or with the website's propulsion, drag and a constant force."""
 
-    def __init__(self, website_force=None, car=paper.CAR_A, chassis=Chassis()):
-        self.car, self.chassis, self.supply, self.rho = car, chassis, paper.cartridge(), 1.22
+    def __init__(self, website_force=None, car=CAR, chassis=CHASSIS, line=LINE):
+        self.car, self.chassis, self.line, self.supply, self.rho = car, chassis, line, paper.cartridge(), 1.22
         if website_force is not None:
             self.rho = air.density(18.0, humidity_pct=43.0)
             self.supply = TimedThrust(table.profile(18.0, SITE_SCALE, 101325, "8g"))
@@ -66,7 +66,7 @@ class World:
     @cached_property
     def upright(self):
         """The planar car with grip, axle loads and a line, driving straight."""
-        return self.run(chassis=self.chassis, grip=GRIP, line=Line())
+        return self.run(chassis=self.chassis, grip=GRIP, line=self.line)
 
     def cost(self, against=None, **settings):
         return 1e3 * (self.run(**settings).finish_time - (against or self.plain))
@@ -78,7 +78,7 @@ class World:
         return self.cost(car=self.car.with_(incline_percent=grade(self.car, self.car.resistance_n + extra_n)))
 
     def tilted(self, **changes):
-        return self.cost(self.upright.finish_time, chassis=self.chassis.with_(**changes), grip=GRIP, line=Line())
+        return self.cost(self.upright.finish_time, chassis=self.chassis.with_(**changes), grip=GRIP, line=self.line)
 
     @cached_property
     def force_curve(self):
@@ -107,14 +107,14 @@ class World:
 
     def everything(self, grip, guide_friction, law):
         """Cost of slip, lift-off, weave and one resistance law at the same time."""
-        line = Line(friction=guide_friction)
+        line = replace(self.line, friction=guide_friction)
         parts = {"chassis": self.chassis, "grip": grip, "line": line, "front": law, "rear": law}
         side = weave(self.run(**parts), CREW[0], line, grip[1], *self.arms(self.chassis))
         return self.cost(**parts, side_drag=side.side_drag())
 
-    def sideways(self, chassis=None, grip=GRIP, line=Line(), rolling=False):
+    def sideways(self, chassis=None, grip=GRIP, line=None, rolling=False):
         """(mean cost, its spread, mean guide load, yaw deg, sway mm) of the weave over CREW."""
-        chassis = chassis or self.chassis
+        chassis, line = chassis or self.chassis, line or self.line
         parts = {"chassis": chassis, "grip": grip, "line": line}
         base = path = self.run(**parts)
         arms = self.arms(chassis)
@@ -134,10 +134,10 @@ class World:
 
 def ranking(world):
     """(effect with its low / high case, cost of each in ms), largest first."""
-    incline, lifted = world.car.resistance_n, [0.3 * Line().lifted_load(height) for height in (1e-3, 5e-3)]
+    incline, lifted = world.car.resistance_n, [world.line.friction * world.line.lifted_load(height) for height in (1e-3, 5e-3)]
     rows = [
-        ("Weave against the line, guide friction 0.15 / 0.5", world.sideways(line=Line(friction=0.15))[0],
-         world.sideways(line=Line(friction=0.5))[0]),
+        ("Weave against the line, guide friction 0.15 / 0.5", world.sideways(line=replace(world.line, friction=0.15))[0],
+         world.sideways(line=replace(world.line, friction=0.5))[0]),
         ("The same, wheel grip 0.15 / 0.5 at guide friction 0.3", world.sideways(grip=(0.18, 0.15))[0],
          world.sideways(grip=(0.6, 0.5))[0]),
         ("Ball bearings and wheel windage, published rig: best / light oil", world.on_axles(TestedWheel()),
@@ -229,15 +229,9 @@ def film_errors(world, fps=240, speed_only=False):
     return np.sqrt(np.diag(bench.covariance(jacobian, bench.frame_error(fps))))[:3]
 
 
-def _own(website_force=None):
-    from ..models.car import CAR, CHASSIS
-    return World(website_force, CAR, CHASSIS)
-
-
 def _worlds():
     """The car with the paper's propulsion, and with the website's and only the friction of the incline test."""
-    ours = _own()
-    return ours, _own(ours.car.resistance_n)
+    return World(), World(CAR.resistance_n)
 
 
 def show_ranking():
@@ -267,7 +261,7 @@ def show_launch():
               f"{math.degrees(up.pitch.max()):.1f} deg")
         for grip in (0.2, 0.3, 0.4):
             pair = (1.2 * grip, grip)
-            slide = world.cost(chassis=world.chassis, grip=pair, line=Line())
+            slide = world.cost(chassis=world.chassis, grip=pair, line=world.line)
             total = slide + world.sideways(grip=pair)[0]
             print(f"  grip {grip}: slide and lift-off {slide:+.1f} ms, with the weave {total:+.1f} ms", flush=True)
         for label, settings in (("as assumed", {}), ("thrust line 30 mm", {"chassis": world.chassis.with_(thrust_height_mm=30.0)}),
@@ -289,7 +283,7 @@ def show_force():
 
 
 def show_bench():
-    for name, world in (("paper", _worlds()[0]), ("website, calibrated", _own(SITE_FORCE_N))):
+    for name, world in (("paper", _worlds()[0]), ("website, calibrated", World(SITE_FORCE_N))):
         gradient = race_gradient(world)
         per_cm2 = 0.5 * world.rho * 1e-4
         print(f"{name}: {gradient[0]:.0f} ms/N, {gradient[1]:.0f} ms/(N s/m), {gradient[2] * per_cm2:.2f} ms/cm2; 5 ms is "
@@ -306,7 +300,7 @@ def show_bench():
             errors, total = coast_errors(world, speeds, runs, linear=linear)
             print(f"  {label}: c0 +-{errors[0]:.4f} N, c1 +-{errors[1]:.5f} N s/m, drag area +-{errors[2] / per_cm2:.2f} cm2, "
                   f"race +-{total:.1f} ms", flush=True)
-    world = _own(SITE_FORCE_N)
+    world = World(SITE_FORCE_N)
     print("One race, website propulsion: errors of thrust scale, constant force (N), drag area (cm2)")
     print("  filmed at 240 fps past a mark every metre:", *(f"{error:.3f}" for error in film_errors(world)))
     print("  finish time +-5 ms and finish speed +-0.1 m/s, drag area known:",

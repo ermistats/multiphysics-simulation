@@ -36,7 +36,7 @@ from .tether import Line
 
 @dataclass(frozen=True)
 class Alignment:
-    """How crooked the car is. All assumed: nobody has measured these cars."""
+    """How crooked the car is. All assumed: nobody has measured it on a car."""
 
     front_toe_deg: float = 0.0          # whole axle turned to the left
     rear_toe_deg: float = 0.0

@@ -23,7 +23,8 @@ import numpy as np
 
 from . import ensemble
 
-PRIOR = {"thrust": (0.8, 1.3), "area": (0.8, 1.7), "drag": (0.2, 1.2), "force": (0.0, 0.7)}
+# On our car the drag range is 6.3 to 40 cm2: from the least published for a World Finals car to the paper's car A.
+PRIOR = {"thrust": (0.8, 1.3), "area": (0.8, 1.7), "drag": (0.38, 2.44), "force": (0.0, 0.7)}
 WANTED = ("ms_per_gram", "ms_per_percent_drag")
 
 

@@ -47,6 +47,6 @@ def test_weighed_parts_are_checked():
 
 
 def test_a_change_cannot_remove_more_than_there_is():
-    flat = ensemble.inputs()
+    flat = ensemble.inputs(paper.CAR_A)
     out = improve(flat, [Change("less than no drag", {"drag_ref_n": -1.2}, 1.0), Change("1 g lighter", {"mass_g": -1.0}, 1.0)])
     assert out.best.chosen == ("1 g lighter",)

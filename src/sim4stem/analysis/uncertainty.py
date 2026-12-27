@@ -38,7 +38,7 @@ MEAN_SOURCES = (
     Source("cartridge volume", 0.1, (("volume_ml", 1.0),), True, "assumed: 10.25-10.57 mL measured on two shells (THRUST-MODEL.md)"),
     Source("cartridge temperature", 1.0, (("temperature_c", 1.0),), True, "assumed: room thermometer against the gas"),
     Source("air density", 0.01, (("air_density", 1.0),), True, "assumed: pressure of the day not recorded", True),
-    Source("air drag (CFD)", 0.10, (("drag_ref_n", 1.0),), False, "assumed: no wind-tunnel check of these cars", True),
+    Source("air drag (CFD)", 0.10, (("drag_ref_n", 1.0),), False, "assumed: no check in a real wind tunnel", True),
     Source("start grade", 0.2, (("incline_percent", 1.0),), False, "assumed: reading of a slowly tilted board"),
     Source("car mass", 0.05, (("mass_g", 1.0),), False, "assumed: school scale"),
     Source("wheel inertia (CAD)", 0.05, (("wheel_inertia_g_cm2", 1.0),), False, "assumed: CAD density against the real wheel", True),

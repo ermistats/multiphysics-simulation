@@ -197,6 +197,8 @@ def prepare(job):
     cycles.max_bounces, cycles.transparent_max_bounces, cycles.sample_clamp_indirect = 8, 48, 6.0
     cycles.volume_biased, cycles.volume_step_rate = job.get("biased", True), job.get("volume_step", 1.0)
     render = scene.render
+    if job.get("threads"):
+        render.threads_mode, render.threads = "FIXED", job["threads"]
     render.resolution_x, render.resolution_y = job["size"]
     render.resolution_percentage = 100
     render.use_persistent_data = True

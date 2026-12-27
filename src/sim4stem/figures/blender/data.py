@@ -5,6 +5,8 @@
                         solid; optional velocity_now, pressure_now (one instant), rms, speed (m/s), solver_cell (m)
     surface_<tag>.npz   the car: vertices (m), faces, cp, friction [n, 3] over the dynamic pressure, yplus, part (index
                         per face), names; optional drag_area [parts, 2], pressure and friction (m2)
+    along_<tag>.npz     optional: x (m) and drag [place, part, 2], the drag area (m2) ahead of each place by pressure and
+                        friction, names with `contact`, the patches under the wheels, as the last, lengths of the average
     film_<tag>/         one file per instant: low, cell, `loss` in bytes (pack) or velocity and pressure as in flow, and
                         `apart`, the time in s between two instants
 
@@ -98,6 +100,25 @@ def car(folder, tag):
 def pack(loss):
     """The loss of total pressure in bytes, in steps of 1/63 of its range, so that quiet air takes no room on the disk."""
     return {"loss": (4 * np.round(63 * np.clip(loss / MOST_LOSS, 0, 1))).astype(np.uint8)}
+
+
+@dataclass
+class Along:
+    """Drag area ahead of each place on the car, from the nose on, added up over the wall cells."""
+
+    x: np.ndarray               # m, car's frame
+    drag: np.ndarray            # m2, [place, (pressure, friction)], without the patches where the wheels touch the road
+    contact: float              # m2, of those patches
+    lengths: float              # car lengths of air in the average
+
+
+def along(folder, tag):
+    """The Along of along_<tag>.npz. The maps of surface_<tag>.npz cannot stand in for it: they lose a tenth of the drag on thin edges."""
+    with np.load(Path(folder) / f"along_{tag}.npz") as held:
+        names, drag = [str(n) for n in held["names"]], held["drag"].astype(float)
+        if names[-1] != "contact" or drag.shape[1] != len(names):
+            raise ValueError(f"along_{tag}.npz: the last of the {drag.shape[1]} parts must be the contact patches; the names are {names}.")
+        return Along(held["x"].astype(float), drag[:, :-1].sum(axis=1), float(drag[-1, -1].sum()), float(held["lengths"]) if "lengths" in held else 0.0)
 
 
 def unpack(loss):

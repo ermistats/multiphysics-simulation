@@ -27,6 +27,7 @@ from scipy.optimize import least_squares
 
 from .. import air
 from ..models import paper
+from ..models.car import CAR
 from . import bench
 
 CARTRIDGE_SCATTER = 0.03        # of the thrust from one cartridge to the next: fill 0.23 g in 8 g (docs/ideas/cartridge.md)
@@ -125,7 +126,7 @@ def curve(name="stand", temperature_c=18.0):
         t, thrust, gas = c.t, c.thrust, c.gas
     else:
         from ..dynamics.trajectory import race
-        run = race(paper.CAR_A.with_(mass_g=400.0), paper.cartridge(temperature_c), track_m=20.0)     # a slow car sees all of it
+        run = race(CAR.with_(mass_g=400.0), paper.cartridge(temperature_c), track_m=20.0)     # a slow car sees all of it
         t, thrust, gas = run.t, run.thrust, run.gas
     grid = np.arange(0.0, 1.6, 1e-3)
     return grid, np.interp(grid, t, thrust, right=0.0), 1 - np.interp(grid, t, gas) / gas[0]

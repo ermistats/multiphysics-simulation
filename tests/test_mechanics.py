@@ -232,7 +232,7 @@ def test_hard_wheel_is_the_moment_of_the_leading_half_of_the_contact():
     a, load = wheel.half_width_m, wheel.load_n
     x = np.linspace(0, a, 200001)
     moment = np.trapezoid(x * 2 * load / (math.pi * a) * np.sqrt(1 - (x / a) ** 2), x)
-    assert wheel.coefficient == pytest.approx(wheel.loss * moment / (load * 0.01412), rel=1e-5)
+    assert wheel.coefficient == pytest.approx(wheel.loss * moment / (load * 0.5e-3 * wheel.wheel_diameter_mm), rel=1e-5)
     assert wheel.coefficient < 1e-3
 
 
@@ -252,7 +252,7 @@ def test_measured_resistance_acts_like_the_forces_it_replaces():
 
 def test_track_joint_limits_and_oscillator():
     joint = resistance.TrackJoints(step_mm=0.2, stiffness_n_m=5e5, sprung_kg=0.035)
-    h, r, k, m = 0.2e-3, 0.01412, 5e5, 0.035
+    h, r, k, m = 0.2e-3, 0.5e-3 * joint.wheel_diameter_mm, 5e5, 0.035
     assert joint.energy(1e5) == pytest.approx(0.5 * k * h * h, rel=1e-3)                  # squeezed
     rigid = resistance.TrackJoints(step_mm=0.2, stiffness_n_m=5e12, sprung_kg=0.035)
     assert rigid.energy(10.0) == pytest.approx(m * 100.0 * h / r, rel=0.02)               # climbed
@@ -401,7 +401,7 @@ def test_a_wheel_that_is_spinning_up_steers_only_with_the_friction_left():
 
 def test_no_tyre_ever_uses_more_friction_than_it_has():
     from sim4stem.mechanics import study
-    world, line = study.World(), Line()
+    world, line = study.World(car=paper.CAR_A), Line()
     run = world.run(chassis=vehicle.Chassis(), grip=study.GRIP, line=line)
     side = lateral.weave(run, study.CREW[0], line, study.GRIP[1], *world.arms(vehicle.Chassis()))
     behind, ahead, guide = world.arms(vehicle.Chassis())
@@ -447,7 +447,7 @@ def test_the_published_wheel_brakes_with_its_published_torque():
 
 def test_equivalent_force_does_not_stop_at_the_end_of_its_table():
     from sim4stem.mechanics import study
-    world = study.World(paper.CAR_A.resistance_n)
+    world = study.World(paper.CAR_A.resistance_n, paper.CAR_A)
     assert world.equivalent_force(world.pushed_back(0.52)) == pytest.approx(0.52, abs=0.01)
     assert math.isnan(world.equivalent_force(5000.0))
 
@@ -482,7 +482,7 @@ def test_an_axle_has_two_wheels_and_meets_a_joint_once_per_spacing():
 def test_the_numbers_quoted_in_the_report():
     """docs/ideas/mechanics.md, recomputed. A change here means that the text must change as well."""
     from sim4stem.mechanics import study
-    ours = study.World()
+    ours = study.World(car=paper.CAR_A, chassis=vehicle.Chassis(), line=Line())
     assert ours.everything(*study.NOMINAL) == pytest.approx(20.0, abs=1.5)
     assert ours.everything(*study.WORST) == pytest.approx(134.5, abs=3.0)
     for car, needed in ((paper.CAR_A, 0.401), (paper.CAR_B, 0.377)):

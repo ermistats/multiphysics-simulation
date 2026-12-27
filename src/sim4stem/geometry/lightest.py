@@ -1,5 +1,5 @@
 # © 2026 Ermis Tatsis. All rights reserved.
-"""sim4stem lightest car.stl --density body=0.19 --density wheel=1.15 --density '*=1' --drag 0.985 --incline 2.25
+"""sim4stem lightest car.stl --density body=0.16 --density wheel=1 --density '*=0.527' --drag 0.404 --incline 2.25
 
 The lightest body that the rules leave possible inside today's body, on a grid of cells.
 

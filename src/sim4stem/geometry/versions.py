@@ -1,5 +1,5 @@
 # © 2026 Ermis Tatsis. All rights reserved.
-"""sim4stem versions old.stl new.stl --density body=0.19 --density wheel=1.15 --density '*=1' --drag 0.985 --incline 2.25
+"""sim4stem versions old.stl new.stl --density body=0.16 --density wheel=1 --density '*=0.527' --drag 0.404 --incline 2.25
 
 Two versions of one car: where the surface moved, and what each move is worth. Both cars stand in
 the axle frame of car.py (x behind the front axle, y to the right, z above the track).

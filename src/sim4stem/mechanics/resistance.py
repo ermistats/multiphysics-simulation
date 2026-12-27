@@ -38,7 +38,7 @@ class PlainBush:
     running: float = 0.15
     starting: float = 0.20
     bore_mm: float = 3.0
-    wheel_diameter_mm: float = 28.24
+    wheel_diameter_mm: float = 28.50
     stribeck_speed: float = 0.01    # m/s of sliding at the shaft
 
     def terms(self, speed):
@@ -55,7 +55,7 @@ class BallBearing:
     per_wheel: int = 1
     f0: float = 1.1
     friction: float = 0.0015
-    wheel_diameter_mm: float = 28.24
+    wheel_diameter_mm: float = 28.50
 
     def idle_torque(self, rpm):
         """M0 of one bearing (N m)."""
@@ -89,7 +89,7 @@ class TestedWheel:
 
 @dataclass(frozen=True)
 class Windage:
-    wheel_diameter_mm: float = 28.24
+    wheel_diameter_mm: float = 28.50
     air_density: float = 1.22
 
     def torque(self, omega):
@@ -108,7 +108,7 @@ class HardWheel:
     loss: float = 0.1               # share of the elastic energy lost per pass
     width_mm: float = 3.0
     load_n: float = 0.19
-    wheel_diameter_mm: float = 28.24
+    wheel_diameter_mm: float = 28.50
 
     @property
     def half_width_m(self):
@@ -140,7 +140,7 @@ class TrackJoints:
     spacing_m: float = 2.0
     stiffness_n_m: float = 5e5
     sprung_kg: float = 0.035        # share of the car that one axle must lift
-    wheel_diameter_mm: float = 28.24
+    wheel_diameter_mm: float = 28.50
 
     def energy(self, speed):
         """Energy one axle takes out of the forward motion at one joint (J)."""

@@ -120,7 +120,7 @@ def isothermal():
 
 @pytest.fixture(scope="module")
 def default():
-    return cartridge(**STAND_FIT)
+    return cartridge(paper.CAR_A, **STAND_FIT)
 
 
 def test_isothermal_limit_is_the_papers_model(isothermal):
@@ -214,7 +214,7 @@ def test_stand_curve_without_a_thrust_scale():
 
 @pytest.mark.slow
 def test_steps_run_and_the_shell_alone_costs_a_tenth_of_a_second():
-    times = [race(paper.CAR_A, cartridge(**settings)).finish_time for _, settings in STEPS[:4]]
+    times = [race(paper.CAR_A, cartridge(paper.CAR_A, **settings)).finish_time for _, settings in STEPS[:4]]
     assert times == sorted(times)
     assert times[1] - times[0] > 0.1
 

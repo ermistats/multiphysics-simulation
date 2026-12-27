@@ -2,20 +2,23 @@
 """The unsteady wake in slow motion: one instant of the simulation per frame, none made up in between.
 
 Drawing a frame takes several seconds, so the frames stay in the scratch folder and a run goes on where the
-last one stopped. The film is put together when the last frame is there.
+last one stopped. The film and its poster are put together when the last frame is there.
 """
 
 from pathlib import Path
 import subprocess
+import time
 
 import numpy as np
 
 from . import data, studio
 from .pictures import LOSS_SCALE, THICK, thickness
 
-SIZE, RATE = (1920, 1080), 24
+SIZE, RATE = (1280, 720), 24
 WAY = (((-0.29, -0.39, 0.200), (0.105, 0.0, 0.004), 46.0), ((0.13, -0.60, 0.215), (0.165, 0.0, 0.006), 44.0))      # eye, target and lens at the start and the end
-BATCH = 12              # frames in one run of Blender
+BATCH = 24              # frames in one run of Blender
+MOST = 15e6             # bytes of the film
+STEP = 2.0              # cells that a ray goes through the cloud at a time: at this size no eye tells it from 1
 
 
 def view(share):
@@ -42,25 +45,34 @@ def cloud_of(path, solid):
     return thickness(loss, solid), low, cell
 
 
-def film(case, folder, most=None, samples=96):
-    """Draw up to `most` missing frames; with all of them there, write car-film.mp4 and car-film.gif."""
-    paths, solid = data.instants(case.folder, case.tag), data.only(case.folder, case.tag, "solid")
+def drawn(frame):
+    """Whether a frame is there and whole: a run that is stopped may leave half a file."""
+    try:
+        return bool(studio.load(frame).size)
+    except (OSError, SyntaxError):
+        return False
+
+
+def film(case, folder, most=None, size=SIZE, samples=32, instants=None):
+    """Draw up to `most` missing frames of the first `instants`; with all of them there, write car-film.mp4 and its poster car-film.jpg."""
+    paths, solid = data.instants(case.folder, case.tag)[:instants], data.only(case.folder, case.tag, "solid")
     if not paths:
         raise FileNotFoundError(f"No instants in {case.folder}/film_{case.tag}.")
-    kept = case.scratch / f"film-{case.tag}"
+    kept = case.scratch / f"film-{case.tag}-{size[0]}"
     kept.mkdir(exist_ok=True)
     frames = [kept / f"{k:04d}.jpg" for k in range(len(paths))]
-    missing = [k for k, frame in enumerate(frames) if not frame.exists()][:most]
+    missing = [k for k, frame in enumerate(frames) if not drawn(frame)][:most]
     for start in range(0, len(missing), BATCH):
-        stand = studio.Set(case.scratch / "film-set", case.painted, size=SIZE, samples=samples, noise=0.03, format="JPEG", device=case.device)
-        for k in missing[start:start + BATCH]:
+        batch, began = missing[start:start + BATCH], time.time()
+        stand = studio.Set(case.scratch / "film-set", case.painted, size=size, samples=samples, noise=0.03, volume_step=STEP, format="JPEG", device=case.device)
+        for k in batch:
             density, low, cell = cloud_of(paths[k], solid)
             stand.job["frames"].append({"out": str(frames[k]), "camera": view(k / max(len(paths) - 1, 1)),
                                         "things": [stand.cloud(density, low, cell, LOSS_SCALE[0], thick=THICK)]})
         stand.draw()
-        print(f"frames {missing[start]} to {missing[min(start + BATCH, len(missing)) - 1]} of {len(paths)}", flush=True)
-    if all(frame.exists() for frame in frames):
-        write(case, frames, Path(folder))
+        print(f"frames {batch[0]} to {batch[-1]} of {len(paths)}: {(time.time() - began) / len(batch):.1f} s each", flush=True)
+    if all(drawn(frame) for frame in frames):
+        write(case, frames, Path(folder), size)
 
 
 def slowness(case):
@@ -70,13 +82,13 @@ def slowness(case):
     return 1 / (RATE * apart) if apart else 0.0
 
 
-def write(case, frames, folder):
+def write(case, frames, folder, size):
     slow = slowness(case)
-    note = case.facts("Loss of total pressure, instant by instant" + (f", {slow:,.0f} times slower than life" if slow else ""))
-    text = studio.words(SIZE, "The wake in slow motion", note, [LOSS_SCALE])
-    film, short = folder / "car-film.mp4", folder / "car-film.gif"
-    for rate in (20, 22, 24, 26, 28):
-        pipe = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIZE[0]}x{SIZE[1]}", "-r", str(RATE), "-i", "-",
+    note = case.facts(f"{slow:,.0f} times slower than life" if slow else "Instant by instant", ground="")
+    text = studio.words(size, "The wake in slow motion", note, [LOSS_SCALE], large=1.4)
+    film = folder / "car-film.mp4"
+    for rate in (18, 20, 22, 24, 26, 28):
+        pipe = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}", "-r", str(RATE), "-i", "-",
                                  "-c:v", "libx264", "-preset", "slow", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-crf", str(rate), str(film)], stdin=subprocess.PIPE)
         for frame in frames:
             picture = studio.lay(studio.load(frame), text)
@@ -84,11 +96,7 @@ def write(case, frames, folder):
         pipe.stdin.close()
         if pipe.wait():
             raise RuntimeError("ffmpeg could not write the film.")
-        if film.stat().st_size < 12e6:
+        if film.stat().st_size < MOST:
             break
-    for wide in (800, 720, 640, 560):
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(max(0.0, len(frames) / RATE / 2 - 1.5)), "-t", "3", "-i", str(film), "-vf",
-                        f"fps=12,scale={wide}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160[p];[b][p]paletteuse=dither=bayer:bayer_scale=4", str(short)], check=True)
-        if short.stat().st_size < 6e6:
-            break
-    print(f"{film}  {film.stat().st_size / 1e6:.1f} MB, {short}  {short.stat().st_size / 1e6:.1f} MB", flush=True)
+    print(f"{film}  {film.stat().st_size / 1e6:.1f} MB, {len(frames) / RATE:.1f} s", flush=True)
+    studio.keep(studio.lay(studio.load(frames[len(frames) // 2]), text), folder / "car-film.jpg")

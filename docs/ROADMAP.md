@@ -6,14 +6,14 @@
 
 | Where | Drag area, cm² | Our car would need | How far to trust it |
 |---|---:|---:|---|
-| Our fine wind tunnel, early run | 16.7 | 1.032 s | 0.5 mm cells on the whole surface, walls from the CAD file, quiet air, 23.4 cm² of frontal area. Not confirmed: on a car-like body the forces do not balance the air's momentum by 16 %, because the joins between fine and coarse cells push on the turbulent air behind it. The joins are being repaired, and then the car flies again |
+| **Our fine wind tunnel** | 16.5 | 1.032 s | 0.25 mm cells on the wings, the guides and the sharp edges, 0.5 mm on the rest, walls from the CAD file, quiet air, 23.4 cm² of frontal area. The best number we have, not a converged one: 1 mm cells give 19.4, 0.5 mm gave 16.7, and between the last two the wings lost what the wheels gained. The force on the car and the momentum that the air loses agree within 1.6 % (shown at 1 mm). On a plain cylinder it is right to 0.2 % when the air does not come back to the wall and 5.5 % high when it does ([cfd-sparse.md](ideas/cfd-sparse.md)) |
 | Our old wind tunnel | 22.3 | 1.064 s | 1 mm cells, walls from a mask. Replaced |
 | The paper's CFD inputs, other cars | 26.6 to 47 | 1.090 to 1.228 s | Not checked against a test. 40 cm² on our car's frontal area would be a drag coefficient of 1.7, and a cube has 1.05 |
 | The website, every high-school car | 10.6 | 1.000 s | Assumed, from published World Finals cars at 6.3 to 10.7 |
 
-A finish time alone cannot settle it. The paper's model, with much drag and almost no friction, and the website's, with little drag and 0.50 N of friction, gave one measured car the same time to 0.6 ms. The advice to a team differs: at 16.7 cm², 1 % of drag is worth 0.9 ms and 1 g is worth 9.2 ms; at 40 cm² the same 1 % is worth three times as much.
+A finish time alone cannot settle it. The paper's model, with much drag and almost no friction, and the website's, with little drag and 0.50 N of friction, gave one measured car the same time to 0.6 ms. The advice to a team differs: at 16.5 cm², 1 % of drag is worth 0.9 ms and 1 g is worth 9.2 ms; at 40 cm² the same 1 % is worth three times as much.
 
-Friction is an unlikely source of 0.50 N. Everything we modelled on our car gives about 0.01 N or less in the nominal case and 0.16 N in the worst corner tried.
+Friction is an unlikely source of 0.50 N. Everything we modelled on our car gives about 0.01 N or less in the nominal case and 0.15 N in the worst corner tried.
 
 ## On the track, in this order
 
@@ -21,7 +21,7 @@ Friction is an unlikely source of 0.50 N. Everything we modelled on our car give
 |---|---|---|---|
 | 1 | Speed at the finish line, to ±0.1 m/s, with the time | Two light gates 1 m apart | High drag or high friction. Our car should cross the line at 22.0 m/s; with 40 cm² of drag it would be 15.6 |
 | 2 | Push an empty car to about 4 m/s and to 12 m/s and film the coast, five times each | Phone at 240 frames/s, a mark every metre | Drag and friction separately, good to 3-5 ms of race time |
-| 3 | Film a race from above, 2 to 5 m from the start | Phone | Whether the car weaves: the model says up to about 30 mm sideways, worth 2 to 24 ms |
+| 3 | Film a race from above, 12 to 18 m from the start, and one from the floor beside the track, 8 to 12 m from the start | Phone | Whether the car weaves: the model says up to 43 mm sideways, worth 3 to 25 ms. **Whether the front wheels stay down**: the wind tunnel finds 9.9 cm² of lift at the front, not validated; if two thirds of it are real they come up at about 25 m/s, just after the thrust ends |
 | 4 | Weigh every cartridge before and after, and note its temperature | 0.01 g balance, thermometer | Most of the scatter between runs: 47 ms between two that differ by four standard uncertainties of the fill (0.48 g), 10 ms per °C |
 | 5 | One thrust curve of a race cartridge | Load cell at 500 Hz or more | The cartridge model: on another car, 114 ms of doubt fell to about 32 |
 
@@ -31,17 +31,17 @@ Tests 1 to 3 fit in one session. Before any of them: put the car, one front and 
 
 | | Work | Why | Size |
 |---|---|---|---|
-| 1 | ~~One body in 3D~~ **Done** (`mechanics/body.py`): forward motion, sway, bounce, roll, pitch, yaw and four wheels solved together | With every layer on, the weave costs our car 4 ms; with grippier wheels up to 24 | |
+| 1 | ~~One body in 3D~~ **Done** (`mechanics/body.py`): forward motion, sway, bounce, roll, pitch, yaw and four wheels solved together | With every layer on, the weave costs our car 4 ms; with grippier wheels up to 25 | |
 | 2 | ~~Fine cells only near the car~~ **Done** (`cfd/nested.py`): grids inside grids, each with half the cell and half the step | Spheres agree with published drag within 3 %, and a published 9.5 % gain of a hollow base comes out at 9.0 ± 1.5 %. The car-like body went from 67 to 19 % too high and still falls with every refinement, so an absolute drag is good to about 20 %. Next: finer grids on the nose and wheels alone | |
 | 3 | ~~From track data to forces~~ **Done** (`mechanics/track.py`, `sim4stem track`, [how to test](TRACK-TESTS.md)) | On made-up sessions it finds the drag area to about 0.5 cm² and friction to about 0.001 N, and its stated errors match its real ones | |
-| 4 | **Drag by part and along the car** | Early result: the four wheels make about half of the drag, the front wing an eighth, the body a tenth; 93 % of it is pressure | S |
+| 4 | ~~Drag by part and along the car~~ **Done** | The rear wheels make 32 % of the drag, the front wheels 23 %, the front wing 11 %, the body and cartridge 10 %; 92 % of it is pressure. It arises in two steps, at the front wheels and from the rear wheels back | |
 | 5 | **Drag with the jet on, on the real car** (`cfd/jet.py`) | The law and the published measurements stand: the jet adds drag for as long as it burns, worth 7 to 20 ms by the published measurements, the low end likelier. The runs were made on a generated car that is no longer used and must be repeated | M |
 | 6 | **Yaw in the air, on the real car** (`cfd/yaw.py`) | Side force and turning moment while the car weaves. Worth a few milliseconds at most; left out of the race until it is computed on the real shape | M |
 | 7 | ~~Two versions of a car compared~~ **Done** (`geometry/versions.py`, `sim4stem versions`) | On a block with known volumes every region is within 1.2 % and the parts miss the full rerun by 0.003 ms of 9.5. Drag is an input or an assumption, never a result | |
 | 8 | ~~Lightest body inside the rules~~ **Done** (`geometry/lightest.py`, `sim4stem lightest`) | Needs the real car's weights before it can say anything about it. Strength is not checked | |
 | 9 | **Shape search on the real car** | The search itself is built (`analysis/surrogate.py`: it learns from each flight and picks the next). It must bend the real car's surface instead of a generator's dimensions, and fly in the fine solver | M |
 | 10 | ~~The 3D wind tunnel in the browser~~ **Done** (`web/`) | The same scheme as the Metal solver, and as fast: drag agrees to 0.03 % on the same grid. For pictures and for comparing shapes. It is not in the website yet | |
-| 11 | **A wind tunnel with cells of 0.2 mm or finer on the whole surface** | Cells only where the surface is, walls at their true place from the CAD file, pressure, friction and their fluctuations on every point of the car. Must first agree with published drag on a car-like body | L |
+| 11 | **The fine wind tunnel, last steps** (`cfd/sparse.py`) | Built and reviewed: cells only where the surface is, walls at their true place from the CAD file. Left: 0.25 mm cells on the whole surface, the car-like body with the repaired joins (target 0.412), the long cylinder with some turbulence in the wind | M |
 | 12 | **Pictures and films in Blender** | The real car in its own paint with the simulated air round it | M |
 
 ## Not worth doing

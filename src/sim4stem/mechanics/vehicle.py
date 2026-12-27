@@ -42,7 +42,7 @@ AHEAD = 1e-9    # s, contacts are judged just after a change, so a thrust that j
 
 @dataclass(frozen=True)
 class Chassis:
-    """Where the masses and forces act. The defaults are assumed, inside the competition's limits."""
+    """Where the masses and forces act. The defaults are assumed, inside the competition's limits; ours is models/car.py."""
 
     wheelbase_mm: float = 130.0
     body_com_behind_mm: float = 62.0    # car without its cartridge, behind the front axle

@@ -1,5 +1,5 @@
 # © 2026 Ermis Tatsis. All rights reserved.
-"""python -m sim4stem.geometry car.stl --density body=0.19 --weighed wheel=1.75 --drag 0.985 --incline 2.25"""
+"""python -m sim4stem.geometry car.stl --density body=0.16 --density wheel=1 --density '*=0.527' --drag 0.404 --incline 2.25"""
 
 import argparse
 

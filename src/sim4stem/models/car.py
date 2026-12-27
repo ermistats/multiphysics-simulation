@@ -8,8 +8,8 @@ wheels, wheelbase, thrust line, tracks, line guides. The rest is not in a drawin
     densities   body block 0.16, wheels 1.0 g/cm3 (printed nylon), everything else as one density that makes up
                 the 48.0 g (0.53). ASSUMED; they set the balance and the wheels' inertia, 2.75 g cm2, which is
                 inside the 2.6 to 2.9 of the paper's seven cars
-    drag        COMPUTED, 16.65 cm2: the fine wind tunnel with 0.5 mm cells in quiet air. EARLY: its
-                joins between fine and coarse cells push on turbulent air and are being repaired (docs/ROADMAP.md)
+    drag        COMPUTED, 16.54 cm2: the fine wind tunnel in quiet air, 0.25 mm cells on the wings, the guides and
+                the sharp edges, 0.5 mm elsewhere. How far to trust it: docs/ideas/cfd-sparse.md
     friction    2.25 %, BORROWED from a tilt test of another car of the class
 
 So a time computed with it is a forecast with stated assumptions. Weigh the car and one wheel of each kind,
@@ -21,9 +21,9 @@ from ..mechanics.body import Shape
 from ..mechanics.tether import Line
 from ..mechanics.vehicle import Chassis
 
-DRAG_AREA_CM2 = 16.65
+DRAG_AREA_CM2 = 16.54
 
-CAR = Car(mass_g=48.0, drag_ref_n=round(0.5 * 1.22 * 20.0 ** 2 * DRAG_AREA_CM2 * 1e-4, 3), incline_percent=2.25,
+CAR = Car(mass_g=48.0, drag_ref_n=round(0.5 * 1.22 * 20.0 ** 2 * DRAG_AREA_CM2 * 1e-4, 4), incline_percent=2.25,
           wheel_diameter_mm=28.50, wheel_inertia_g_cm2=2.753, name="the car")
 CHASSIS = Chassis(wheelbase_mm=138.0, body_com_behind_mm=80.4, body_com_height_mm=20.6, cartridge_behind_mm=171.0,
                   thrust_height_mm=34.0, body_gyration_mm=67.3, guide_height_mm=7.5, rear_guide_behind_mm=138.5)

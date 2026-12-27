@@ -1,103 +1,119 @@
 # Analysis: why a result is what it is, how sure it is, and what to change
 
-26 December 2026. All times are model results for the manuscript's car A (1.1936 s) unless stated. Marks: **[P]** published, **[D]** derived here from published numbers or from the model, **[A]** assumed.
+27 December 2026. The car is ours, from its CAD file (`models/car.py`): 48.0 g (assumed), 16.54 cm² of drag (computed by our wind tunnel, [cfd-sparse.md](cfd-sparse.md)), friction borrowed from another car. All times are from the paper's model, 1.032 s for our car. A number without a mark is computed. Published and assumed numbers say so.
 
-## What was built and what it showed
+## What was built
 
 | Module (`src/sim4stem/analysis/`) | What it does | Check |
 |---|---|---|
-| `ensemble.py` | The paper's model for many cars at once. The isothermal cartridge is one universal curve in s = A t / V, so hole, volume and fill only stretch and shift it | Within 0.4 µs of `trajectory.race` from 5 to 20 °C (21 µs where the cartridge starts liquid-full) |
-| `sensitivity.py` | Exact slopes of the finish time in all 14 inputs, by the variational equations with the finish-event term and, separately, by the adjoint | The two routes agree to 4e-7; central differences of whole races to 2e-6; a closed-form car (constant thrust, drag) to 2e-7 |
-| `explain.py` | One run: energy ledger, pace, loss budget. Two cars: Shapley values, at the line and at every metre. Sentences filled from the run | Ledger closes to 2e-14 J of 27.9 J; parts add up to 1e-14 s; Shapley code checked on the published glove game |
-| `uncertainty.py` | Input doubt to time doubt with covariances; runs needed to settle an order | First order against 20 000 full races: within 3 % |
-| `improve.py` | Races all 2^k plans of k allowed changes under a budget and two rules (T3.6, T7.5) | Equal to racing the rivals one by one |
+| `ensemble.py` | The paper's model for many cars at once. The paper's cartridge is one universal curve that hole, volume and fill only stretch and shift | Within 0.3 millionths of a second of the full solver from 5 to 20 °C |
+| `sensitivity.py` | Exact slopes of the finish time in all 14 inputs, in two independent ways | The two ways agree to 1 part in a million; whole races and a car with a known formula agree as well |
+| `explain.py` | One run: energy, pace, losses. Two cars: a fair split of their difference (Shapley values), at the line and at every metre. Sentences filled from the run | Energy closes to rounding; the parts add up; the split was checked on the published glove game |
+| `uncertainty.py` | Doubt in the inputs to doubt in the time; runs needed to settle an order | Against 20 000 full races: within 3 % |
+| `improve.py` | Races every combination of the changes you allow, within a budget and two rules (T3.6, T7.5) | Equal to racing the rivals one by one |
 | `measurements.py` | Judges a measurement before it is made, by simulation | Repeating a known measurement gains nothing; a direct one pins its own quantity |
 
 The user still gets one time. Doubt appears only in the technical output.
 
-### Slopes of the finish time [D]
+```bash
+.venv/bin/python -m sim4stem explain
+```
 
-| Input | Car A | Car B |
+## Our car
+
+### Where its time goes
+
+- **Pace.** 0.791 s at its top speed (25.3 m/s, at 8.4 m), plus 211 ms to get up to speed and 29 ms from slowing down. It crosses the line at 22.0 m/s.
+- **Losses.** 0.895 s with its thrust and mass alone, plus 84 ms of air drag, 49 ms to spin up the wheels and 4 ms of friction. Half of the drag's loss appears after 15 m.
+- **Energy.** 29.5 J of thrust work = 16.8 J of motion at the line + 10.3 J of drag + 1.3 J in the wheels + 0.8 J carried off by the gas + 0.3 J of friction. The jet itself carries 79 J.
+
+### What each input is worth
+
+The last column is car A of the paper, one of the two cars there with a measured time. The paper gives it 40 cm² of drag, and the column shows how the advice changes with that.
+
+| Input | Our car | Paper's car A |
 |---|---:|---:|
-| Car mass | 9.10 ms per g | 9.20 |
-| Air drag | 2.82 ms per 1 % | 1.62 |
-| Start grade | 0.298 ms per 0.1 % grade (5.2 ms per degree of slope) | 0.230 |
-| Wheel diameter, inertia fixed | −0.361 ms per 0.1 mm | −0.337 |
-| Wheel inertia | 0.510 ms per 1 % | 0.477 |
-| CO2 fill, total mass fixed | −7.93 ms per 0.1 g | −6.67 |
-| Cartridge temperature | −10.9 ms per °C | −10.1 |
-| Opening diameter | −3.65 ms per 0.01 mm | −4.06 |
-| Cartridge volume | −2.20 ms per 0.1 mL | −1.78 |
-| Ambient pressure alone | 0.025 ms per 100 Pa | 0.021 |
+| Car mass | 9.2 ms per g | 9.1 |
+| Air drag | 0.91 ms per 1 % (5.5 ms per cm²) | 2.82 |
+| Start grade (friction) | 0.20 ms per 0.1 % (3.4 ms per degree of slope) | 0.30 |
+| Wheel diameter, inertia fixed | -0.35 ms per 0.1 mm | -0.36 |
+| Wheel inertia | 0.50 ms per 1 % | 0.51 |
+| CO2 fill, total mass fixed | -6.0 ms per 0.1 g | -7.9 |
+| Cartridge temperature | -9.8 ms per °C | -10.9 |
+| Opening diameter | -4.3 ms per 0.01 mm | -3.7 |
+| Cartridge volume | -1.5 ms per 0.1 mL | -2.2 |
 
-A constant newton over the first metre is worth 94 ms; over the last metre 1.7 ms.
+One gram is worth as much as 10 % of drag on our car, and as 3 % on car A. A constant newton of extra force is worth 77 ms over the first metre and 0.6 ms over the last: **the start counts most.**
 
-### Why car A needs 1.194 s [D]
+### Why a changed car is slower
 
-* Pace: 0.882 s at its top speed (22.7 m/s), +196 ms getting up to speed, +115 ms slowing down after 6.6 m.
-* Losses: 0.906 s with this thrust and mass alone, +232 ms air drag, +51 ms spinning up the wheels, +5 ms running resistance. Half of the drag loss appears after 15 m.
-* Energy: 27.9 J of thrust work = 17.8 J drag + 8.4 J motion at the line + 0.7 J wheels + 0.7 J carried off by the gas + 0.35 J resistance. The jet carries 79 J.
+```bash
+.venv/bin/python -m sim4stem compare --with mass=50 --with drag=0.45 --with inertia=3
+```
 
-### Why car B is 103.2 ms faster [D]
+This car is 33.6 ms slower: 18.5 from the mass, 10.6 from the drag, 4.5 from the wheels. The parts add up exactly. For changes of this size the inputs barely affect each other, so slopes are enough. For a very different car (5 g heavier, 40 cm²) the simple sum misses by 0.7 ms of 194.
 
-Air drag −90.1, mass −8.1, wheel inertia −3.8, start grade −1.1, wheel diameter −0.2 ms. The sum is exact. One-at-a-time changes give −103.3 ms: the inputs barely interact here.
+## Four questions
 
-## Four questions, answered with numbers
+### 1. How sure is 1.032 s?
 
-### 1. How much of the 34 ms average miss could be input uncertainty?
+One standard deviation of each doubt, in ms:
 
-Average miss that a perfect model would still show against the measured references, with their repeatability (3.8-25.7 ms, manuscript Table 3 [P]) included:
+| Doubt | Our car |
+|---|---:|
+| Weight not known yet: 1 g (assumed) | 9 |
+| Cartridge temperature: 1 °C (assumed) | 10 |
+| Drag: 10 % (assumed; it still changes with the size of the wind tunnel's cells) | 9 |
+| Mean opening: 0.014 mm (published) | 6 |
+| Mean gas: 0.12 g (published) | 6 |
+| Wheel inertia: 5 % (assumed) | 2 |
+| Volume, air density, tilt test, wheel diameter (assumed) | under 2 each |
+| **All together** | **19** |
 
-| Doubt counted | Finish-time doubt | Expected average miss |
-|---|---:|---:|
-| Only the references' repeatability [P] | 0 | 12.6 ms |
-| + Table 1 means: gas 0.12 g, opening 0.014 mm [P] | 10.2 ms | 15.5 ms |
-| + temperature 1 °C, volume 0.1 mL, air density 1 %, car data [A] | 15.6 ms | 18.4 ms |
-| + CFD drag 10 % per car [A] | 32.2 ms | 29.2 ms |
+This holds only if the paper's model is right. Its cartridge alone may move the time by more ([cartridge.md](cartridge.md)).
 
-* The published uncertainties explain under half of the miss. All of it needs a CFD error of about 12.6 % per car (one standard deviation). That is not far-fetched, and nobody has checked it.
-* Shared doubt is 15.3 ms, so the +13.5 ms bias is not evidence against the model.
-* The miss is not strong evidence for the model either. Giving every car the mean of the seven references misses by 38 ms (44 ms if each car is left out of its own mean). The rank correlation is 0.54, which seven cars reach by chance about one time in five.
+**The only check against measured times** is the paper's seven cars. Its model misses them by 34 ms on average (published). A perfect model would still miss by 13 ms, because the measured times scatter, and by 16 ms with the published doubts of the cartridge. All 34 ms would need an error of about 13 % in the drag of each car, one standard deviation. That is possible, and nobody has checked it. Nor is the miss strong evidence for the model: giving every car the mean of the seven times misses by 38 ms.
 
-### 2. What can the measurements identify?
+### 2. Is it drag or friction?
 
-Finish times fix one combination of thrust, burn length, drag and friction. Swapping the website's parts into the paper's model for car A, one group at a time:
+A finish time fixes only one mixture of thrust, drag and friction. The paper's model has much drag and little friction, the website's the reverse. This table swaps the website's parts into the paper's model, one group at a time:
 
-| | Paper → website-like | Share of the change [D] |
-|---|---|---:|
-| Thrust curve | 0.73 s burn, 2.21 N s → 0.55 s, 2.06 N s | +35 ms |
-| Drag area | 40.4 → 10.6 cm² | −296 ms |
-| Constant force | 0.017 → 0.508 N | +262 ms |
-| **Total** | 1.1936 → 1.1942 s | **+0.6 ms** |
+| | Paper to website | Our car, ms | Paper's car A, ms |
+|---|---|---:|---:|
+| Thrust curve | 2.21 N·s in 0.73 s to 2.06 N·s in 0.55 s | +9 | +35 |
+| Drag area | 16.54 (car A: 40.4) to 10.6 cm² | -46 | -296 |
+| Constant force | 0.017 to 0.508 N | +178 | +262 |
+| **Total** | | **+142** | **+0.6** |
 
-**The two models agree only because two opposite differences of almost 0.3 s cancel.** At least one model is far off on both. The impulses are close to each other and to the published ~2.1 N s, so the open question is drag against friction more than thrust against friction.
-
-* The paper's 0.985 N at 20 m/s is a drag area of 40 cm². `THRUST-MODEL.md` cites 6.3-10.7 cm² for World Finals cars (those sources were not reopened here). With 10.6 cm² the paper's model gives car A 1.013 s. The CFD set-up (units, full or half car, reference speed) should be checked first.
-* A constant 0.50 N would hold the car on a grade of about 86 %. The measured start grade is 2.25 %. If that force is real, it exists only in the run: tether line, guides, or something that grows with thrust or speed.
-* The advice depends on it. Car A with drag × 0.26 and 0.53 N of friction also needs 1.1936 s, but then 1 g is worth about 13 ms (not 9) and 1 % drag 0.9 ms (not 2.8).
+- **On car A the two models agree only by luck:** two opposite differences of almost 0.3 s cancel. At least one model is far off on both.
+- **On our car they do not cancel.** The paper's model says 1.03 s and 22 m/s at the line, the website's 1.17 s and 15 m/s. **One timed race of our car decides which is closer.**
+- A constant 0.50 N would hold our car on a slope of 88 %. It starts to roll at about 2.25 % (borrowed). If the force is real, it exists only in the race.
+- The advice depends on the answer. With 10.6 cm² and 0.14 N of friction our car would need the same 1.032 s, but 1 % of drag would be worth 0.6 ms instead of 0.9.
 
 ### 3. Which measurement is worth the most?
 
-Thrust, hole, drag and friction left open together over wide ranges [A], one car known to 12.5 ms. "Left" is the expected standard deviation after the measurement. Noise per run: 48 ms finish time, cartridge scatter from Table 1, 0.16 m/s gate speed [A]. Hours are estimates [A].
+Thrust, hole, drag and friction are left open together over wide ranges (assumed: drag 6.3 to 40 cm², from the least published for a World Finals car to the paper's car A, friction up to 0.7 N, thrust 0.8 to 1.3 times), for our car once its time is known to 12.5 ms. The table shows the doubt that is left, one standard deviation. Noise per run (assumed): 48 ms in the finish time, 0.16 m/s at a gate. Hours are guesses.
 
-| Measurement | Hours | ms per g | ms per 1 % drag | drag factor | friction, N |
+| Measurement | Hours | ms per g | ms per 1 % drag | drag, cm² | friction, N |
 |---|---:|---:|---:|---:|---:|
-| Now | | ±1.35 | ±1.13 | ±0.28 | ±0.20 |
-| 8 more timed runs | 1.5 | 1.34 | 1.13 | 0.28 | 0.20 |
-| Push the car at 4 m/s and time the coast, on the line | 1 | 1.22 | 1.09 | 0.28 | **0.03** |
-| 8 runs with 20 g of ballast | 1.5 | **0.66** | 1.00 | 0.21 | 0.17 |
-| Finish speed, 8 runs | 2 | 1.34 | 0.54 | 0.21 | 0.17 |
-| Speeds at 14 m and 20 m, 8 runs: the loss only | 2.5 | 1.30 | 0.67 | 0.21 | 0.14 |
-| Thrust stand, 4 cartridges | 10 | 1.23 | 0.66 | 0.21 | 0.16 |
-| Wind tunnel, 5 % | 16 | 0.79 | 0.47 | 0.05 | 0.20 |
-| **Push and coast + speeds at 14 m and 20 m** | 3.5 | **0.34** | **0.14** | **0.05** | **0.03** |
+| Now | | 1.00 | 0.74 | 9.6 | 0.20 |
+| 8 more timed runs | 1.5 | 1.00 | 0.74 | 9.6 | 0.20 |
+| Push the car at 4 m/s on the line and time the coast | 1 | 0.88 | 0.73 | 9.5 | 0.03 |
+| 8 runs with 20 g of ballast | 1.5 | 0.61 | 0.69 | 8.0 | 0.18 |
+| Speed at the line, 8 runs | 2 | 0.99 | 0.39 | 7.3 | 0.17 |
+| Speeds at 14 m and 20 m, 8 runs: the loss only | 2.5 | 0.97 | 0.43 | 6.5 | 0.16 |
+| Thrust stand, 4 cartridges | 10 | 0.87 | 0.49 | 7.5 | 0.17 |
+| Real wind tunnel, 5 % | 16 | 0.67 | 0.26 | 0.8 | 0.20 |
+| Push + speed at the line | 3 | 0.79 | 0.31 | 6.0 | 0.03 |
+| **Push + speeds at 14 m and 20 m** | 3.5 | **0.51** | **0.24** | **1.7** | **0.03** |
 
-* **Do these two first.** After about 12 m the cartridge is empty, so the last metres of every race are a free coast-down test. The speed lost there barely depends on the cartridge (0.07 m/s scatter, against 37 ms in the finish time). Any first gate between 8 and 14 m works equally well.
-* The push test is visible by eye. From 4 m/s with an empty cartridge, the paper's car A coasts 19.5 m; the low-drag, high-friction car with the same race time stops after 1.1 m.
+- **Do the push and the two speeds first.** The cartridge is empty after about 11 m, so the last metres of every race are a free coast test. The speed lost there hardly depends on the cartridge (0.06 m/s of scatter, against 41 ms in the finish time).
+- The push can be judged by eye. From 4 m/s with an empty cartridge our car rolls 25 m. With little drag and 0.14 N of friction it would stop after 4 m.
+- How to do it: [TRACK-TESTS.md](../TRACK-TESTS.md).
 
-### 4. Can seven cars a few milliseconds apart be ranked?
+### 4. Can cars a few milliseconds apart be ranked?
 
-Not from eight runs. Runs of **each** car until the faster of two has the better mean with 95 % probability [D]. This is the chance of the right order, not a significance test: for a 5 ms gap a two-sided test at 5 % with 80 % power needs 252 runs at 20 ms of scatter and 1570 at 50 ms. The scatter of single runs read from the paper's Figure 7 is 10 to 75 ms per car, 52 ms pooled:
+Not from eight runs. Runs of **each** car until the faster of two has the better mean with 95 % probability:
 
 | True gap | scatter 20 ms | 35 ms | 50 ms |
 |---:|---:|---:|---:|
@@ -106,45 +122,43 @@ Not from eight runs. Runs of **each** car until the faster of two has the better
 | 10 ms | 22 | 67 | 136 |
 | 20 ms | 6 | 17 | 34 |
 
-* Seven cars 5 ms apart, 35 ms scatter, 8 runs each: the full order comes out right 1 % of the time, the winner 45 %. With 128 runs each: 40 % and 87 %.
-* If the seven references were the true times, a repeat of the same event would give the same full order 15 % of the time, and the same winner 80 %.
-* The model cannot do it by calculation either. A 5 ms order at 95 % needs each car's own doubt below 2.1 ms, that is drag known to 0.8 %.
-* Table 1 predicts most of the scatter. One cartridge instead of the mean (opening s = 0.086 mm, gas s = 0.23 g) moves the time by 35 ms: 31 from the opening, 16 from the gas. The scatter implied by the references is about 48 ms. The opening figure is an upper limit, because it includes the photograph's error.
+- The scatter of single runs in the paper is 10 to 75 ms per car (read from its figure 7).
+- Most of it can come from the cartridge. With the paper's cartridge, one cartridge instead of the mean moves our car by 39 ms: 37 from the opening and 11 from the gas (car A: 35 ms). The opening's part is an upper limit, because it includes the error of the photographs.
+- The model cannot rank them by calculation either. A 5 ms order at 95 % needs the drag of each of two cars like ours to 2 %, with everything else known.
+- The paper's two cars with a measured time show the size of the problem: car B was measured 27 ms faster than car A, and the model says 103 ms, of which 90 are drag.
 
 ## Ideas, ranked
 
-1. **Coast-down from every race.** Two gates in the last 12 m: M (v₁² − v₂²) / 2Δx = F + c v². Effect: the 262 ms and 296 ms shares above stop being interchangeable. Needs: two gate pairs, push test. Validate: predict the time of a car with a drag plate. Effort S. Risk: line friction may differ between push and race.
-2. **Weigh every cartridge before and after the run, and measure its hole.** Regress time on both. The model predicts −70 ms per g of filled mass and −366 ms per mm. If Table 1's spread is real, scatter falls from 48 to 33 ms and the runs needed halve. Validate: sign and size of the two slopes. Effort S. Risk: the photo error hides the hole's effect.
-3. **Plan choice that survives the open physics.** Race each plan of `improve.py` over all draws of `measurements.py` that fit the known time; choose by worst or mean regret. Today 1 g lighter beats 5 % less drag in 42 % of those draws, so the order of the advice is open. Effort S. Needs nothing new.
-4. **One joint fit of all cars.** Shared thrust, hole and friction, one CFD error per car, runs with cartridge scatter; sample with `ensemble.py`. Splits the 13.5 ms bias from the 32 ms that is left without it. Validate: leave one car out, beat 44 ms (mean of the others). Effort M. Risk: seven cars are few; without idea 1 the prior decides.
-5. **Explain a change of model, not only of car.** Shapley shares over model parts (thrust law, wall heat, friction law, drag law), as in question 2. Effect: ±300 ms shares behind a 0.6 ms total. Needs a common interface for thrust and force laws. Validate: shares add up. Effort M.
-6. **Correct every timed run to 18 °C and the mean cartridge.** t₁₈ = t + 10.9 ms (T − 18) and the slopes of idea 2. A 3 °C day-to-day difference is 33 ms, as large as the whole average miss. Needs a thermometer on the cartridge. Validate: 10 °C against 25 °C runs. Effort S. Risk: the slope is unvalidated.
-7. **Shape to time.** dt/dD = 286 ms per N at 20 m/s joins the adjoint of a flow solver or a table of surface forces, and gives ms per part of the body. 1 mN less drag is 0.29 ms. Validate: change one part, run the full chain. Effort L. Risk: CFD error (question 1) is far larger than the differences.
-8. **Best place for the gates.** Maximise the expected gain of `Study.left` over gate positions. Already nearly flat between 8 and 14 m with the push test (left: 0.26-0.32 ms per g), so a coarse answer is enough. Effort S.
-9. **First metre from video.** 94 ms per N make the launch the most sensitive place: a 0.1 N error in the thrust rise over the first metre is 9 ms. 240 frames per second give about 44 frames there. Validate against a thrust stand. Effort M. Risk: launcher contact is not in the model.
-10. **Paired race plan.** Alternate the cars (ABBA) and split one cartridge batch evenly. Runs needed scale with the scatter left in the difference: removing a shared drift of 20 ms from 48 ms saves 17 % of the runs [A drift size]. Effort S.
-11. **"Ghost car" view.** Plot the per-metre shares of `explain_difference` as stacked gaps along the track, with the sentences. Physics effect 0 ms; it is how a team sees that B's drag advantage is mostly earned after 15 m. Effort S.
-12. **Trust-region warning.** Slopes hold for small changes only; compare the slope with a full race and warn when they differ by more than 1 ms. For A → B the interactions are 0.1 ms, so it matters for big changes. Effort S.
-13. **Races on the GPU.** On paper: no state is shared between races, single precision changes the time by at most 0.003 ms (tested on the CPU), and the vapour nodes are the same for all. But one CPU core already runs about 100 000 races/s, and the biggest study foreseen here (idea 4, 10⁶ samples × 7 cars) takes about 70 s. Worth it only if a race becomes much dearer (pitch, tether, wall heat). Effort M. The speed-up was not measured.
+1. **A coast test in every race.** Two gates in the last 12 m give M (v₁² − v₂²) / 2Δx = F + c v². *Check:* predict the time of a car with a drag plate. *Risk:* the line's friction may differ between push and race. *Effort* S.
+2. **Weigh every cartridge and measure its hole.** The model predicts -50 ms per g of filled mass and -432 ms per mm. *Check:* sign and size of the two slopes. *Risk:* the photo's error hides the hole's effect. *Effort* S.
+3. **Correct every run to 18 °C.** t₁₈ = t + 9.8 ms (T − 18). Three degrees from one day to the next are 29 ms. *Check:* runs at 10 and at 25 °C. *Effort* S.
+4. **Choose changes that are right in every case.** Race each plan of `improve.py` over all cars of `measurements.py` that fit the known time. Today 1 g lighter beats 5 % less drag in 63 % of them, so the order of the advice is still open. *Effort* S.
+5. **One fit of all cars together.** Shared thrust, hole and friction, one drag error per car. *Check:* leave one car out and beat 44 ms, the miss of the others' mean. *Risk:* seven cars are few. *Effort* M.
+6. **Explain a change of model, not only of car,** as in question 2. *Effort* M.
+7. **Shape to time.** Begun: a search over small changes of the real surface ([shape-search.md](shape-search.md)). One newton of drag at 20 m/s is worth 227 ms, so 1 mN is 0.23 ms. With the drag of each part from the wind tunnel this gives milliseconds per part. *Risk:* the wind tunnel's error is larger than most differences. *Effort* L.
+8. **The first metre from video.** An error of 0.1 N there is 8 ms. At 240 frames a second there are 44 frames. *Risk:* the launcher's contact is not in the model. *Effort* M.
+9. **Paired races.** Alternate the cars (A B B A) and split one batch of cartridges evenly. *Effort* S.
+10. **A ghost car.** Draw the gap between two cars along the track, split by cause. *Effort* S.
 
 ## Not worth doing
 
-* **Sobol' indices.** First order matches 20 000 full races within 3 %, so variance shares from the slopes are enough.
-* **A discrepancy term learned by a Gaussian process.** Seven finish times cannot train it; it would hide the drag question.
-* **More timed runs to settle the physics.** Doubt in the advice falls from ±1.35 to ±1.34 ms per g.
-* **Ambient pressure and wheel diameter as separate studies.** 0.025 ms per 100 Pa (without its effect on air density) and 0.36 ms per 0.1 mm.
-* **A local gradient optimiser.** Changes are made or not made; racing all 4096 plans of 12 changes takes under a second and cannot stop at a local optimum.
-* **An uncertainty band as the headline.** Owner's decision; the numbers above stay in the technical output.
+* **Splitting the variance in finer ways (Sobol' indices).** Slopes match 20 000 full races within 3 %.
+* **A correction learned from the misses.** Seven finish times cannot teach it, and it would hide the question of drag.
+* **More timed runs to settle the physics.** Doubt in the advice falls from 1.00 to 1.00 ms per g.
+* **Ambient pressure and wheel diameter as studies of their own.** 0.02 ms per 100 Pa and 0.35 ms per 0.1 mm.
+* **A search that follows slopes.** Changes are made or not made; racing all 4096 combinations of 12 changes takes under a second.
+* **Races on the GPU.** One processor core runs tens of thousands of races a second.
+* **An uncertainty band as the headline.** Owner's decision; the doubts stay in the technical output.
 
 ## Limits
 
-* Doubts marked [A] are judgements. Table 1 gives sampling uncertainty only.
-* Everything is conditional on the paper's isothermal model. Above about 20 °C with the nominal fill the cartridge is full of liquid; that case is handled and tested up to 30 °C.
-* Shapley shares depend on which inputs are called separate: mass also moves the resistance, because the start-grade force is mass times grade.
+* Assumed doubts are judgements. The paper's Table 1 gives sampling uncertainty only.
+* Everything here rests on the paper's cartridge. Above about 20 °C with the usual fill the cartridge is full of liquid; that case is handled and tested up to 30 °C.
+* The split depends on which inputs are called separate: mass also moves the friction, because that force is mass times grade.
 
 ## Sources
 
 * E. Tatsis, *A Physics-Based Simulator for CO2-Powered STEM Racing Cars*, draft v6, 30 October 2026: Tables 1-3, sections 3, 5, 6.
-* `docs/reference/THRUST-MODEL.md` and `docs/reference/SECONDARY-MODEL.md` in this repository: website model, stand curves (~2.1 N s, empty in ~0.5 s), shell volumes, drag areas, rules T3.6 and T7.5. Their own sources were not reopened.
-* Methods, from general knowledge and not from an opened source: first-order propagation (GUM), Shapley value and the glove game, adjoint sensitivity, Bayesian experimental design. The code's checks do not rely on them.
+* [THRUST-MODEL.md](../reference/THRUST-MODEL.md) and [SECONDARY-MODEL.md](../reference/SECONDARY-MODEL.md): website model, stand curves (about 2.1 N·s, empty in about 0.5 s), shell volumes, drag areas, rules T3.6 and T7.5. Their own sources were not reopened.
+* Methods, from general knowledge and not from an opened source: first-order propagation of doubt (GUM), Shapley value and the glove game, adjoint sensitivity, Bayesian design of experiments. The code's checks do not rely on them.
 * Tried without success: the UiTM paper on F1 in Schools drag (ir.uitm.edu.my/93573) and a ZHAW thesis (digitalcollection.zhaw.ch) did not load, so no drag figure is quoted from them.

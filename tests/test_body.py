@@ -26,7 +26,7 @@ def made(car=PLAIN, cartridge=push(0.0), chassis=vehicle.Chassis(), shape=body.S
 
 @pytest.fixture(scope="module")
 def worlds():
-    return {"paper": study.World(), "website": study.World(paper.CAR_A.resistance_n)}
+    return {"paper": study.World(car=paper.CAR_A), "website": study.World(paper.CAR_A.resistance_n, paper.CAR_A)}
 
 
 @pytest.mark.parametrize("name, within", [("paper", 3e-4), ("website", 1.2e-3)])

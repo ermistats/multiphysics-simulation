@@ -26,7 +26,7 @@ from scipy.integrate import solve_ivp
 from ..cartridge.blowdown import saturation_state
 from ..cartridge.hem import P_ATM, IsothermalHEM
 from ..dynamics.trajectory import GRAVITY, Car
-from ..models import paper
+from ..models.car import CAR
 
 # name: (label, unit, sensible step for reports). The drag force is at 20 m/s and 1.22 kg/m3
 # and the inertia is for one of four equal wheels.
@@ -50,7 +50,7 @@ CARTRIDGE_DEFAULTS = {"gas_g": 8.038889, "volume_ml": 10.4, "temperature_c": 18.
                       "area_fraction": 1.0, "ambient_pa": P_ATM, "air_density": 1.22, "track_m": 20.0}
 
 
-def inputs(car=paper.CAR_A, **changes):
+def inputs(car=CAR, **changes):
     """The flat input dictionary of a car with the paper's cartridge, then `changes`."""
     flat = {"mass_g": car.mass_g, "drag_ref_n": 0.5 * 1.22 * 20.0 ** 2 * car.drag_area_m2,
             "incline_percent": car.incline_percent, "wheel_diameter_mm": car.wheel_diameter_mm,

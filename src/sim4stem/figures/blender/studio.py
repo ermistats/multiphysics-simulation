@@ -22,7 +22,8 @@ POLES = LinearSegmentedColormap.from_list("poles", ["#1757ac", "#338ced", "#9dc8
 START = "import sys; sys.path.insert(0, sys.argv[sys.argv.index('--') + 1]); import scene"
 
 
-ROOM = 1.5e9                                                    # bytes that must stay free on the disk
+THREADS = 6                                                     # of the processor, when it draws: half of this machine's
+ROOM = 3.0e9                                                    # bytes that must stay free on the disk
 
 
 def room(folder):
@@ -54,7 +55,7 @@ class Set:
     """What stands in the studio for one picture or film. Files go to `folder` and are named as they come."""
 
     def __init__(self, folder, car=None, **job):
-        self.folder, self.job, self.count = Path(folder), {"size": SIZE, "samples": 256, "things": [], "frames": [], **job}, 0
+        self.folder, self.job, self.count = Path(folder), {"size": SIZE, "samples": 256, "things": [], "frames": [], "threads": THREADS, **job}, 0
         self.folder.mkdir(parents=True, exist_ok=True)
         if car:
             self.job["car"] = car
@@ -101,21 +102,22 @@ class Set:
                 made.unlink()
 
 
-def words(size, title, note="", scales=(), corner=(0.030, 0.052)):
+def words(size, title, note="", scales=(), corner=(0.030, 0.052), large=1.0):
     """Title, one line of facts and colour scales as an image [height, width, 4] to lay over a picture.
 
-    A scale is (palette, low, high, name, [(value, text), ...]); several stand side by side.
+    A scale is (palette, low, high, name, [(value, text), ...]); several stand side by side. `large` makes the
+    letters larger, for a film that is seen small.
     """
     wide, high = size
-    unit = wide / 2400
+    unit = large * wide / 2400
     figure = plt.figure(figsize=(wide / 200, high / 200), dpi=200)
     figure.patch.set_alpha(0)
     left, top = corner
     figure.text(left, 1 - top, title, fontsize=21 * unit, fontweight="bold", va="top", color=INK)
     figure.text(left, 0.040, note, fontsize=9.6 * unit, va="bottom", color=QUIET)
     for k, (palette, low, highest, name, ticks) in enumerate(scales):
-        start = left + 0.255 * k
-        axis = figure.add_axes((start, 0.118, 0.20, 0.0135))
+        start = left + 0.255 * large * k
+        axis = figure.add_axes((start, 0.040 + 0.078 * large, 0.20 * large, 0.0135 * large))
         axis.imshow(np.linspace(0, 1, 512)[None], aspect="auto", cmap=palette, extent=(low, highest, 0, 1))
         axis.set_yticks([]), axis.grid(False)
         axis.set_xticks([v for v, _ in ticks], [t for _, t in ticks])
@@ -124,7 +126,7 @@ def words(size, title, note="", scales=(), corner=(0.030, 0.052)):
             text.set_horizontalalignment(side)
         for spine in axis.spines.values():
             spine.set_visible(False)
-        figure.text(start, 0.143, name, fontsize=12.5 * unit, va="bottom", color=INK)
+        figure.text(start, 0.040 + 0.103 * large, name, fontsize=12.5 * unit, va="bottom", color=INK)
     figure.canvas.draw()
     image = np.asarray(figure.canvas.buffer_rgba()).astype(np.float32) / 255
     plt.close(figure)

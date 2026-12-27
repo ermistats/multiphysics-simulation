@@ -14,6 +14,7 @@ import pickle
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
+from ..style import BLUE, ORANGE
 from . import data, lines, skin, studio, volumes
 from .studio import POLES, SPEED, Set, lay, load, shade, words
 
@@ -21,11 +22,11 @@ FRONT = {"eye": (-0.36, -0.33, 0.115), "target": (0.085, 0.0, 0.020), "lens": 63
 HIGH = {"eye": (-0.26, -0.44, 0.250), "target": (0.135, 0.0, 0.012), "lens": 48}
 REAR = {"eye": (0.56, -0.38, 0.185), "target": (0.158, 0.0, 0.020), "lens": 48}
 BELOW = {"eye": (0.02, -0.20, -0.44), "target": (0.062, 0.010, 0.0), "lens": 50}
-WING = {"eye": (-0.205, -0.120, 0.050), "target": (-0.026, 0.002, 0.013), "lens": 68}
+WING = {"eye": (-0.205, -0.120, 0.050), "target": (-0.026, 0.002, 0.013), "lens": 68, "shift": (0.0, -0.032)}
 PARTS = {"eye": (-0.30, -0.56, 0.30), "target": (0.070, 0.0, 0.022), "lens": 56}
 
 
-EARLY = ("draft", "early")          # tags of data that a finer run will replace; every picture of it says so
+STATE = {"draft": "early result", "early": "early result", "second": "not final"}     # what the solver's README says of a run; every picture repeats it
 
 
 @dataclass
@@ -90,12 +91,12 @@ class Case:
     def set(self, name, car, **job):
         return Set(self.scratch / name, car, size=self.size, samples=self.samples, device=self.device, **job)
 
-    def facts(self, what):
+    def facts(self, what, ground=", rolling wheels, moving road"):
         speed = data.only(self.folder, self.tag, "speed", data.SPEED)
         cell = data.only(self.folder, self.tag, "solver_cell", data.only(self.folder, self.tag, "cell"))
-        return f"{what}   ·   {float(speed):.0f} m/s, rolling wheels, moving road   ·   smallest cell {float(cell) * 1e3:.3g} mm" + "   ·   early result" * (self.tag in EARLY)
+        return f"{what}   ·   {float(speed):.0f} m/s{ground}   ·   smallest cell {float(cell) * 1e3:.3g} mm" + (f"   ·   {STATE[self.tag]}" if self.tag in STATE else "")
 
-    def finish(self, stand, camera, name, title, note, scales=(), retouch=None, **frame):
+    def finish(self, stand, camera, name, title, note, scales=(), retouch=None, ground=", rolling wheels, moving road", **frame):
         """Draw the one picture of a Set, lay the words over it and return the image."""
         raw = self.scratch / f"{name}-raw.png"
         stand.job["frames"].append({"out": str(raw), "camera": camera, **frame})
@@ -106,7 +107,7 @@ class Case:
         raw.unlink()
         if retouch:
             picture = retouch(picture)
-        return lay(picture, words(self.size, title, self.facts(note) if note else "", scales))
+        return lay(picture, words(self.size, title, self.facts(note, ground) if note else "", scales))
 
 
 def ticks(low, high, count=3, form="{:g}"):
@@ -155,8 +156,17 @@ def streamlines(case):
 STEPS = 10                  # rounds of averaging the pressure over neighbours 0.3 mm apart, 0.9 mm, against the steps of the cells
 
 
+SHUT = 1.2e-3               # m: the solver fills the wedge under a wheel where it is lower than 1 mm, so what is read there is not air
+
+
 def even_pressure(case):
-    return skin.smoothed(case.car.cp[:, None], case.car.faces, STEPS)[:, 0]
+    """The mean pressure at the skin's corners, without the steps of the cells; nan where no air is, also in the wedge under each wheel."""
+    car = case.car
+    wheels = np.array([case.look(n, "group").endswith("wheels") for n in car.names])
+    low = np.zeros(len(car.vertices), bool)
+    low[car.faces[wheels[car.part]].ravel()] = True
+    cp = np.where(low & (car.vertices[:, 2] < SHUT), np.nan, car.cp)
+    return skin.smoothed(cp[:, None], car.faces, STEPS)[:, 0]
 
 
 def pressure(case):
@@ -224,6 +234,8 @@ def vortices(case, level=250.0):
     x, y = (box.low[k] + (np.arange(box.solid.shape[k]) + 0.5) * box.cell for k in (0, 1))
     q[np.ix_(x < rear, y < 0)] = 0
     corners, faces, (loss,) = volumes.vortices(*volumes.filled(q, box, level), level, finer=box.cell > COARSE, smooth=0.6, least=CRUMB)
+    del box, q
+    case.__dict__.pop("now")                    # a gigabyte that Blender can use better
     stand = case.set("vortices", case.painted)
     stand.job["things"].append(stand.surface("veil", corners, faces, shade(loss, *LOSS_SCALE[:3]), material=SKIN))
     return case.finish(stand, HIGH, "vortices", "The vortices the car sheds", f"Surfaces of Q = {level:g} (U/L)², one instant, near half beside the car left out", [LOSS_SCALE])
@@ -239,7 +251,7 @@ def standing(case, level=60.0):
     return case.finish(stand, HIGH, "standing", "The vortices that stay", f"Surfaces of Q = {level:g} (U/L)² in the average flow", [TURN_SCALE])
 
 
-THICK, MEAN_THICK = 1.3, 0.5     # extinction per cm of air that has lost all its total pressure, at one instant and on average
+THICK, MEAN_THICK = 1.0, 0.5     # extinction per cm of air that has lost all its total pressure, at one instant and on average
 CLEAN = 0.05                # loss up to which air counts as clean and is left out
 
 
@@ -347,8 +359,45 @@ def under_floor(case):
     found = lines.thinned(lines.apart(lines.unwound(lines.trace(box, seeds, longest=0.30)), 1.3e-3, shortest=0.03), 0.5e-3)
     stand = case.set("under-floor", case.coloured("skin-pressure", shade(even_pressure(case), *PRESSURE_SCALE[:3])), floor=False, lamps="under")
     stand.job["things"].append(stand.tubes(found, lambda v: shade(v, *SPEED_SCALE[:3]), radius=0.16e-3, taper=3e-3))
-    return case.finish(stand, BELOW, "under-floor", "Under the floor", "Average flow, seen from below the road", [SPEED_SCALE, PRESSURE_SCALE])
+    return case.finish(stand, BELOW, "under-floor", "Under the floor", "Average flow, seen from below; dark: the wheels stand on the road, no air", [SPEED_SCALE, PRESSURE_SCALE])
+
+
+SIDE = {"eye": (0.073, -3.0, 0.16), "target": (0.073, 0.0, 0.028), "lens": 300, "shift": (0.0, 0.135)}
+
+
+def along(case):
+    """The drag built up from nose to tail, over a side view of the car on the same length."""
+    held, high = data.along(case.folder, case.tag), case.size[1]
+    stand = case.set("along", case.painted)
+
+    def chart(picture):
+        unit = case.size[0] / 2400
+        figure = studio.plt.figure(figsize=(case.size[0] / 200, high / 200), dpi=200)
+        figure.patch.set_alpha(0)
+        across = project(np.column_stack([held.x, 0 * held.x, 0 * held.x]), SIDE, case.size)[0]
+        left, right = across[0] - 40 * unit, across[-1] + 40 * unit
+        axis = figure.add_axes((left / case.size[0], 0.40, (right - left) / case.size[0], 0.42))
+        axis.patch.set_alpha(0)
+        lines_ = ((held.drag.sum(axis=1), studio.INK, 2.6, "all"), (held.drag[:, 0], BLUE, 1.9, "pressure"), (held.drag[:, 1], ORANGE, 1.9, "friction"))
+        for values, colour, width, name in lines_:
+            axis.plot(across, 1e4 * values, color=colour, lw=width * unit)
+            axis.annotate(f"{1e4 * values[-1]:.2f}  {name}", (across[-1], 1e4 * values[-1]), (14 * unit, 0), textcoords="offset points", va="center",
+                          fontsize=12 * unit, color=colour, annotation_clip=False)
+        axis.set_xlim(left, right), axis.set_xticks([])
+        axis.tick_params(axis="y", colors=studio.QUIET, labelsize=10.5 * unit)
+        axis.set_title("Drag area ahead of each place, cm²", fontsize=11.5 * unit, color=studio.INK, fontweight="normal", pad=12 * unit)
+        for x in case.painted["axles"]:
+            axis.axvline(project([(x, 0, 0)], SIDE, case.size)[0][0], color=studio.QUIET, lw=0.7 * unit, alpha=0.5)
+        figure.canvas.draw()
+        image = np.asarray(figure.canvas.buffer_rgba()).astype(np.float32) / 255
+        studio.plt.close(figure)
+        return lay(picture, image[:high, :case.size[0]])
+    whole = held.drag[-1].sum() + held.contact
+    note = f"{1e4 * whole:.1f} cm² with the {1e4 * held.contact:.2f} where the wheels touch the road"
+    if case.car.drag_area is not None and abs(longer := case.car.drag_area.sum() + case.car.contact - whole) > 5e-3 * whole:
+        note += f": average of the film's flight, {held.lengths:.3g} car lengths; the long run gives {1e4 * (whole + longer):.1f}"
+    return case.finish(stand, SIDE, "along", "Where along the car the drag arises", note, retouch=chart, ground="")
 
 
 PICTURES = {"streamlines": streamlines, "pressure": pressure, "friction": friction, "vortices": vortices, "standing": standing, "wake": wake, "cuts": cuts,
-            "parts": parts, "front-wing": front_wing, "under-floor": under_floor}
+            "parts": parts, "along": along, "front-wing": front_wing, "under-floor": under_floor}

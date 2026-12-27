@@ -51,7 +51,7 @@ class Contact:
 
 @dataclass(frozen=True)
 class Shape:
-    """What the planar chassis does not know. Assumed; a 3D model gives the first three (geometry/car.py)."""
+    """What the planar chassis does not know. Assumed; a 3D model gives the first four (geometry/car.py), ours is in models/car.py."""
 
     front_track_mm: float = 54.0    # between the middles of the left and right wheels
     rear_track_mm: float = 51.5
