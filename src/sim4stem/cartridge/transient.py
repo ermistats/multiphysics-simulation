@@ -22,6 +22,18 @@ With `drift` = 0 nothing separates and the outflow has the composition of the co
 
 Below the triple point the solid stays behind as dry ice and only the fluid leaves.
 Nothing here is fitted to race times.
+
+What rests on what (the four trials of closures.STAND_TRIALS, each fitted alone, give the spreads):
+
+    opening_mm      as flow area, with the discharge coefficient folded in: 1.30 +/- 0.03 mm, computed from the
+                    published curve. 0.64 to 0.85 of equilibrium flow through 2 and 4 mm holes (published) makes the
+                    real hole wider still, 1.4 to 1.6 mm. The paper photographed 1.005 mm
+    opening_s       14 +/- 1 ms, the same fit; it includes the lag of the load cell
+    boiling         0.08 to 0.18, the same fit. Needs the shell's area (28 cm2) and film (DRYOUT), both assumed
+    area_ratio      FREE. It sets the height of the push and nothing else, and the trials want 1.0 to 3.7
+    gas_g, temperature_k, volume_ml     measured or published where they are used; the trials' own are unknown
+    boiling_s       published: 0.04 to 2.5 ms in CO2 pipes. Worth 1 ms of race time
+    land_mm, drift, PULL_THROUGH, bore_mm       assumed. Worth 3 ms, 12 ms and less
 """
 
 from bisect import bisect_left

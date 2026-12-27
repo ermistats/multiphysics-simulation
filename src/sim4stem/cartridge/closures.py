@@ -1,5 +1,5 @@
 # © 2026 Ermis Tatsis. All rights reserved.
-"""Which cartridge assumption moves the race time? Closures, plausible ranges and a ranked sensitivity.
+"""Which cartridge assumption moves the race time? Closures, plausible ranges, a ranked sensitivity, and a blind race.
 
     python -m sim4stem.cartridge.closures
 
@@ -10,7 +10,11 @@ calibration is STAND_FIT, to a published thrust curve.
 
 import argparse
 
+import numpy as np
+from scipy.interpolate import PchipInterpolator
+
 from ..dynamics.trajectory import race
+from ..models import paper
 from ..models.car import CAR
 from .transient import TransientCartridge
 
@@ -23,6 +27,26 @@ STAND_CURVE = ((0, 0), (0.005, 3.3), (0.01, 4.9), (0.015, 6.9), (0.02, 7.6), (0.
 # Least-squares fit of four settings to that curve (8.0 g, 20 C and a cartridge lying down assumed).
 # No thrust scale, no race time. The contraction is folded into the hole diameter.
 STAND_FIT = dict(discharge_coefficient=1.0, opening_mm=1.29, area_ratio=2.0, opening_s=0.0142, boiling=0.1)
+
+# The four trials behind that mean, each read off the same chart and fitted alone in the same way: impulse (N s,
+# published, our reading) and settings (computed). Hole, opening and heat agree; only the height does not, and here
+# the cone has to carry it. Cartridges that differed so much would spread race times ten times wider than they are.
+STAND_TRIALS = {
+    "T1": (2.12, dict(discharge_coefficient=1.0, opening_mm=1.281, area_ratio=1.77, opening_s=0.0150, boiling=0.18)),
+    "T2": (2.18, dict(discharge_coefficient=1.0, opening_mm=1.311, area_ratio=2.14, opening_s=0.0139, boiling=0.08)),
+    "T3": (2.44, dict(discharge_coefficient=1.0, opening_mm=1.264, area_ratio=3.67, opening_s=0.0141, boiling=0.15)),
+    "T4": (1.74, dict(discharge_coefficient=1.0, opening_mm=1.331, area_ratio=1.02, opening_s=0.0135, boiling=0.10)),
+}
+
+# The World Finals of 2026. 21 C and 28.9 to 29.4 g filled: published (regulations). The gas in a cartridge of 29.15 g:
+# computed, if its steel weighs the 21.55 g that the paper measured on others (assumed).
+SHELL_G = 21.55
+EVENT = dict(temperature_k=294.15, gas_g=7.60)
+# Medians of the fastest-car winner's eight time trials (s): start to the sector gate, gate to the line. Published by an
+# unofficial site. The gate at 5.996 m is inferred from its printed speeds. Shown beside the model, never fitted.
+GATE_M, WINNER = 5.996, (0.417, 0.656)
+# A car at the least weight. Published drag of the class is 8 to 13 cm2, mostly computed; wheels as the paper's cars.
+LIGHT = CAR.with_(mass_g=48.0, drag_ref_n=0.5 * 1.22 * 20.0 ** 2 * 10e-4, wheel_inertia_g_cm2=2.75, name="48 g, 10 cm2")
 
 _EQUILIBRIUM = dict(discharge_coefficient=1.0, opening_s=0.0, flashing=0.0, boiling_s=0.0, drift=0.0)
 
@@ -80,6 +104,25 @@ def sensitivity(car=CAR, baseline=STAND_FIT, ranges=RANGES):
     return centre, sorted(rows, key=lambda row: -(max(row[3], row[4], 0) - min(row[3], row[4], 0)))
 
 
+def ceiling(gas_g=8.0, temperature_k=293.15):
+    """The most impulse (N s) this filling can give: no losses, expansion down to the air's pressure, all the shell's heat."""
+    return TransientCartridge(gas_g=gas_g, temperature_k=temperature_k, opening_mm=1.29, area_ratio=1e3, conductance_w_k=2e4,
+                              **_EQUILIBRIUM).impulse
+
+
+def splits(run, gate_m=GATE_M):
+    """(start to the gate, gate to the line) in seconds."""
+    gate = float(PchipInterpolator(run.x, run.t)(gate_m))
+    return gate, run.finish_time - gate
+
+
+def at_event(car=CAR, settings=STAND_FIT, air_density=1.20):
+    """Race with the event's cartridge: these settings, or the paper's cartridge if there are none."""
+    car = car.with_(cartridge_filled_g=SHELL_G + EVENT["gas_g"])
+    gas = paper.cartridge(EVENT["temperature_k"] - 273.15, EVENT["gas_g"]) if settings is None else cartridge(car, **settings | EVENT)
+    return race(car, gas, air_density=air_density)
+
+
 def main(argv=None):
     argparse.ArgumentParser(prog="python -m sim4stem.cartridge.closures", description="The car with every cartridge model.").parse_args(argv)
     print(f"{'closure':49s} {'N s':>6} {'peak N':>7} {'burn s':>7} {'m/s':>5} {'heat J':>7} {'shell K':>8} race s")
@@ -90,6 +133,12 @@ def main(argv=None):
     print(f"\nbaseline {centre:.4f} s\n{'setting':22s} {'low':>8} {'high':>8} {'ms at low':>10} {'ms at high':>10}")
     for key, low, high, at_low, at_high, basis in rows:
         print(f"{key:22s} {low:8g} {high:8g} {at_low * 1e3:10.1f} {at_high * 1e3:10.1f}  {basis}")
+    print(f"\nat the event (21 C, {EVENT['gas_g']} g), nothing fitted to it{'first 6 m':>16} {'last 14 m':>10} {'all':>7}")
+    for car in (CAR, LIGHT):
+        for name, settings in (("the paper's", None), ("stand's mean", STAND_FIT), ("a hole without a cone", STAND_FIT | {"area_ratio": 1.0})):
+            first, last = splits(at_event(car, settings))
+            print(f"{car.name:14s} {name:40s} {first:8.3f} {last:10.3f} {first + last:7.3f}")
+    print(f"{'published: the winner, median of 8 runs':55s} {WINNER[0]:8.3f} {WINNER[1]:10.3f} {np.sum(WINNER):7.3f}")
 
 
 if __name__ == "__main__":

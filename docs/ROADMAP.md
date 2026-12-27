@@ -24,6 +24,7 @@ State of the night of 27 December 2026. Everything that is finished is on `main`
 | The same at 21 °C (computed) | 0.435 | 0.576 | 1.011 |
 | With the cartridge fitted to a published thrust curve, 21 °C (computed) | 0.381 | 0.606 | 0.987 |
 | **The winner, medians of 8 runs (published by an unofficial site; weight not known)** | 0.417 | 0.656 | 1.073 |
+| **Our car, measured against the winner** (its time, plus what our 3 g and our drag cost in the model; winner assumed at 48 g and 8 to 13 cm²) | | | **about 1.12** (1.11 to 1.14; 1.10 with 10 cm²) |
 
 The first 6 m cannot be compared, because nobody says where the gate stood and how long the start box waited.
 

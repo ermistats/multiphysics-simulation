@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 from scipy.optimize import brentq
 
-from sim4stem.cartridge import blowdown, hem, outlet, transient
-from sim4stem.cartridge.closures import STAND_CURVE, STAND_FIT, STEPS, cartridge
+from sim4stem.cartridge import blowdown, closures, hem, outlet, transient
+from sim4stem.cartridge.closures import STAND_CURVE, STAND_FIT, STAND_TRIALS, STEPS, cartridge
 from sim4stem.dynamics.trajectory import race
 from sim4stem.models import paper
 
@@ -230,3 +230,62 @@ def test_the_cartridge_feels_the_cars_own_acceleration():
     still = transient.TransientCartridge()
     assert still._apparent_gravity(5e6, area, 5e-3)[0] == pytest.approx(9.81, abs=0.01)
     assert abs(pushed.impulse - still.impulse) > 1e-3 * still.impulse
+
+
+# --- the four trials, and the race --------------------------------------------------------------------
+
+
+def test_the_trials_agree_on_everything_but_the_height():
+    """Refitted from the chart: same hole, opening and burn within a few per cent, and 40 % between the highest and the lowest push."""
+    gas = {name: transient.TransientCartridge(gas_g=8.0, temperature_k=293.15, **settings) for name, (_, settings) in STAND_TRIALS.items()}
+    for name, (impulse, _) in STAND_TRIALS.items():
+        assert gas[name].impulse == pytest.approx(impulse, rel=0.01)
+    bore, opening, burn, push = (np.array(v) for v in (
+        [s["opening_mm"] for _, s in STAND_TRIALS.values()], [s["opening_s"] for _, s in STAND_TRIALS.values()],
+        [c.burn_time for c in gas.values()], [c.impulse for c in gas.values()]))
+    assert np.ptp(bore) / bore.mean() < 0.06 and np.ptp(opening) < 2e-3 and np.ptp(burn) / burn.mean() < 0.08
+    assert push.max() / push.min() == pytest.approx(1.40, abs=0.02)
+    assert push.mean() == pytest.approx(cartridge(moving=False, gas_g=8.0, temperature_k=293.15, **STAND_FIT).impulse, rel=0.02)
+
+
+def test_no_trial_beats_physics():
+    """Every published trial lies between a hole without a cone and a perfect nozzle that also gets the shell's heat."""
+    plain = transient.TransientCartridge(gas_g=8.0, temperature_k=293.15, **{**STAND_FIT, "area_ratio": 1.0, "boiling": 0.0}).impulse
+    top = closures.ceiling()
+    assert all(plain < impulse < top for impulse, _ in STAND_TRIALS.values())
+    # Its size by hand: all 8 g at the speed of the first gas, which later gas misses by its cold and gains by the heat.
+    start = outlet.discharge(outlet.saturated(293.15, 0.0), flashing=0.0, area_ratio=1e3)
+    assert 0.9 * 0.008 * start.speed < top < 1.1 * 0.008 * start.speed
+
+
+def test_splits_of_a_constant_push():
+    class Steady:
+        gas_kg, knee_kg = 1e-3, 0.0
+
+        def __call__(self, gas_kg):
+            return 0.0, 3.0
+
+    car = closures.LIGHT.with_(drag_ref_n=0.0, incline_percent=0.0)
+    first, last = closures.splits(race(car, Steady()))
+    half = 0.5 * 3.0 / (car.loaded_kg + car.rotational_kg)
+    assert first == pytest.approx(math.sqrt(5.996 / half), rel=1e-6)
+    assert first + last == pytest.approx(math.sqrt(20.0 / half), rel=1e-6)
+
+
+def test_the_event_race_blind():
+    """The page's table. The model is NOT expected to meet the published times; this pins by how much it misses."""
+    first, last = closures.splits(closures.at_event(closures.LIGHT))
+    assert (first, last) == (pytest.approx(0.378, abs=2e-3), pytest.approx(0.592, abs=2e-3))
+    assert first + last < sum(closures.WINNER) - 0.08
+    # A cartridge without a cone misses on the other side.
+    assert closures.splits(closures.at_event(closures.LIGHT, {**STAND_FIT, "area_ratio": 1.0}))[1] > closures.WINNER[1] + 0.05
+    # The paper's steady push loses the first part and wins the last one: its shape is wrong at any height.
+    steady = closures.splits(closures.at_event(closures.LIGHT, None))
+    assert steady[0] > closures.WINNER[0] + 0.01 > first and steady[1] < last - 0.02
+
+
+def test_the_last_part_weighs_the_push_and_the_first_part_times_it():
+    """A narrower hole gives the same push later. The last 14 m hardly notice; the first 6 m do."""
+    wide, narrow = (closures.splits(closures.at_event(closures.LIGHT, {**STAND_FIT, "opening_mm": d})) for d in (1.29, 1.10))
+    assert abs(narrow[1] - wide[1]) < 0.006
+    assert narrow[0] - wide[0] > 0.035
