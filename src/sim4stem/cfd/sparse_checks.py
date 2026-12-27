@@ -264,9 +264,12 @@ def balanced(tunnel, reading, unit, most=0.02):
     if tunnel.lattice.half:
         return "balance: not given. In 16-bit storage rounding still moves the air's momentum by up to 7e-8 of itself in every step."
     low, step = tunnel.origin[0], tunnel.coarse
-    front = next(x for x in low + step * np.arange(3, 60) if x > low + 0.15 * (tunnel.body.bounds[0, 0] - low) and tunnel.section(x) is not None)
+
+    def free(x):                                            # right beside a finer grid the road's share is cut in two: the first column there read 4 to 37 % off
+        return all(tunnel.section(x + side) is not None for side in (-step, 0, step))
+    front = next(x for x in low + step * np.arange(3, 60) if x > low + 0.15 * (tunnel.body.bounds[0, 0] - low) and free(x))
     sponge = low + tunnel.lattice.sponge[0] * step
-    behind = [x for x in np.arange(sponge - step, tunnel.body.bounds[1, 0], -step) if tunnel.section(x) is not None]
+    behind = [x for x in np.arange(sponge - step, tunnel.body.bounds[1, 0], -step) if free(x)]
     if not behind:
         return "balance: no section behind the body is free of finer grids"
     found = [balance(tunnel, reading, front, x) for x in behind[:: max(1, len(behind) // 3)][:4]]
@@ -275,7 +278,7 @@ def balanced(tunnel, reading, unit, most=0.02):
     faces, unpaid = sum(f["count"] + f["walled"] for f in seams), sum(f["unpaid"] for f in seams)
     line = (f"balance: drag from the air's momentum {np.mean([f[0] for f in found]) / unit:.4f}, from the links {reading.drag_area / unit:.4f} "
             f"({off.min():+.1%} to {off.max():+.1%} at {len(found)} sections; floor {found[0][2] / unit:.4f}, kept by the air {found[0][3] / unit:+.4f}, "
-            f"mass {found[0][4]:+.1e}; {faces} seam faces repaid" + (f", {unpaid} not, for want of air on their side" if unpaid else "") + ")")
+            f"mass {found[0][4]:+.1e}; {faces} seam faces repaid" + (f", {unpaid} not, because only solid lies beyond" if unpaid else "") + ")")
     return line + (f"  WARNING: more than {most:.0%}" if np.abs(off).max() > most else "")
 
 
