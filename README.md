@@ -29,7 +29,7 @@ The vortices go on behind the car. They stop in the picture where the cells beco
 
 ![Thrust, pressure, temperature and gas left](docs/images/cartridge.png)
 
-**The race, and why it takes as long as it does.** 20 m in 1.032 s with the paper's model. The shape is from the CAD file and the drag, 16.54 cm², from the wind tunnel above; the weight, 48.0 g, and the friction are assumed until they are measured (`models/car.py`). Not included: the cartridge's jet adds to the drag, about 6 ms by published tests on another shape ([air-forces.md](docs/ideas/air-forces.md)).
+**The race, and why it takes as long as it does.** 20 m in **1.040 s** with the paper's model, for a car that weighs 51.0 g with wheels of 1.5 g. The shape is from the CAD file and the drag, 16.54 cm², from the wind tunnel above; the car and a wheel were weighed; the friction is borrowed and the balance assumed until they are measured (`models/car.py`). At the 48.0 g that the rules allow the same car would need 1.012 s. Not included: the cartridge's jet adds to the drag, about 6 ms by published tests on another shape ([air-forces.md](docs/ideas/air-forces.md)).
 
 | | |
 |---|---|

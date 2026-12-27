@@ -31,12 +31,15 @@ def own_file():
     return found[0]
 
 
+ANALYSIS = ("blend", "car", "distance", "measure", "mesh", "voxel")         # the modules that the analysis runs through: a change in one makes it anew
+
+
 @cache
 def own_car():
     """The CarGeometry of your car. It has no densities: a 3D file does not say what things weigh."""
     file = own_file()
     kept = file.with_name(f"{file.stem}-analysed.pkl")
-    sources = [file, *sorted(Path(__file__).parent.glob("*.py"))]
+    sources = [file, *(Path(__file__).with_name(f"{name}.py") for name in ANALYSIS)]
     stamp = [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in sources]
     if kept.exists():
         with kept.open("rb") as held:           # written by this function into the user's own private folder

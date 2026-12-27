@@ -37,8 +37,7 @@ def test_numbers_are_those_of_the_file():
         geometry = own.own_car()
     except FileNotFoundError:
         pytest.skip("no car in private/")
-    for body in geometry.bodies:
-        body.density = 1e3 * car.DENSITY.get(body.name, car.DENSITY.get(body.role, car.DENSITY["*"]))
+    car.weigh(geometry)
     made, chassis, shape = cars.engine_car(geometry, 0.544, 2.25), cars.vehicle_chassis(geometry), cars.body_shape(geometry)
     for name in ("mass_g", "wheel_diameter_mm", "wheel_inertia_g_cm2"):
         assert getattr(car.CAR, name) == pytest.approx(getattr(made, name), rel=1e-3)

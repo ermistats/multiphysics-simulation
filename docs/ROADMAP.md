@@ -1,6 +1,6 @@
 # What to do next
 
-27 December 2026. One plan from the specialist reports in `docs/ideas/`, the independent review and the coupled model. All times are for our car (`models/car.py`) with the paper's model unless stated: 1.032 s, with an assumed weight of 48.0 g. Sizes: S, M, L.
+27 December 2026. One plan from the specialist reports in `docs/ideas/`, the independent review and the coupled model. All times are for our car (`models/car.py`) with the paper's model unless stated: 1.040 s, at the 51.0 g and with the 1.5 g wheels that its owner weighed. Sizes: S, M, L.
 
 ## Where we stopped, and how to go on
 
@@ -8,7 +8,7 @@ Paused on 27 December 2026. Everything that is finished is on `main`, and the te
 
 | Next | Command | Takes |
 |---|---|---|
-| **1. Weigh the car** without its cartridge, and one front and one rear wheel. Put them into `src/sim4stem/models/car.py` | `.venv/bin/python -m sim4stem race` | a minute. 1 g is 9 ms, more than anything below |
+| **1. Take 3 grams out of the car.** It weighs 51.0 g and may weigh 48.0 | `.venv/bin/python -m sim4stem lightest FILE` | worth 28 ms, more than anything below. Then put each axle on the scales: the balance is still assumed |
 | 2. The car with 0.25 mm cells on its whole surface: is 16.5 cm² the end? | `.venv/bin/python -m sim4stem.cfd.sparse_checks car 0.25 --wake 0.5 --start 1 --settle 3 --averaged 8 --tag third` | about 2 h 40 min, 9 GB (estimated) |
 | 3. The shape search goes on where it stopped | `.venv/bin/python -m sim4stem search --try side_tail=-10 --try side_width=4 --try tail_length=5 --try back_height=-5 --shapes 40 --repeats 3 --prove 2` | about 3.5 hours; ctrl-C stops it, the same command goes on |
 | 4. The car-like body with the repaired joins (published drag coefficient 0.412) | `.venv/bin/python -m sim4stem.cfd.sparse_checks ahmed 1` | not measured |
@@ -18,10 +18,10 @@ Paused on 27 December 2026. Everything that is finished is on `main`, and the te
 
 | Where | Drag area, cm² | Our car would need | How far to trust it |
 |---|---:|---:|---|
-| **Our fine wind tunnel** | 16.5 | 1.032 s | 0.25 mm cells on the wings, the guides and the sharp edges, 0.5 mm on the rest, walls from the CAD file, quiet air, 23.4 cm² of frontal area. The best number we have, not a converged one: 1 mm cells give 19.4, 0.5 mm gave 16.7, and between the last two the wings lost what the wheels gained. The force on the car and the momentum that the air loses agree within 1.6 % (shown at 1 mm). On a plain cylinder it is right to 0.2 % when the air does not come back to the wall and 5.5 % high when it does ([cfd-sparse.md](ideas/cfd-sparse.md)) |
-| Our old wind tunnel | 22.3 | 1.064 s | 1 mm cells, walls from a mask. Replaced |
-| The paper's CFD inputs, other cars | 26.6 to 47 | 1.090 to 1.228 s | Not checked against a test. 40 cm² on our car's frontal area would be a drag coefficient of 1.7, and a cube has 1.05 |
-| The website, every high-school car | 10.6 | 1.000 s | Assumed, from published World Finals cars at 6.3 to 10.7 |
+| **Our fine wind tunnel** | 16.5 | 1.040 s | 0.25 mm cells on the wings, the guides and the sharp edges, 0.5 mm on the rest, walls from the CAD file, quiet air, 23.4 cm² of frontal area. The best number we have, not a converged one: 1 mm cells give 19.4, 0.5 mm gave 16.7, and between the last two the wings lost what the wheels gained. The force on the car and the momentum that the air loses agree within 1.6 % (shown at 1 mm). On a plain cylinder it is right to 0.2 % when the air does not come back to the wall and 5.5 % high when it does ([cfd-sparse.md](ideas/cfd-sparse.md)) |
+| Our old wind tunnel | 22.3 | 1.072 s | 1 mm cells, walls from a mask. Replaced |
+| The paper's CFD inputs, other cars | 26.6 to 47 | 1.098 to 1.236 s | Not checked against a test. 40 cm² on our car's frontal area would be a drag coefficient of 1.7, and a cube has 1.05 |
+| The website, every high-school car | 10.6 | 1.008 s | Assumed, from published World Finals cars at 6.3 to 10.7 |
 
 A finish time alone cannot settle it. The paper's model, with much drag and almost no friction, and the website's, with little drag and 0.50 N of friction, gave one measured car the same time to 0.6 ms. The advice to a team differs: at 16.5 cm², 1 % of drag is worth 0.9 ms and 1 g is worth 9.2 ms; at 40 cm² the same 1 % is worth three times as much.
 
@@ -31,13 +31,13 @@ Friction is an unlikely source of 0.50 N. Everything we modelled on our car give
 
 | | Test | Needs | What it settles |
 |---|---|---|---|
-| 1 | Speed at the finish line, to ±0.1 m/s, with the time | Two light gates 1 m apart | High drag or high friction. Our car should cross the line at 22.0 m/s; with 40 cm² of drag it would be 15.6 |
+| 1 | Speed at the finish line, to ±0.1 m/s, with the time | Two light gates 1 m apart | High drag or high friction. Our car should cross the line at 21.8 m/s; with 40 cm² of drag it would be 15.6 |
 | 2 | Push an empty car to about 4 m/s and to 12 m/s and film the coast, five times each | Phone at 240 frames/s, a mark every metre | Drag and friction separately, good to 3-5 ms of race time |
-| 3 | Film a race from above, 12 to 18 m from the start, and one from the floor beside the track, 8 to 12 m from the start | Phone | Whether the car weaves: the model says up to 43 mm sideways, worth 3 to 25 ms. **Whether the front wheels stay down**: the wind tunnel finds 9.9 cm² of lift at the front, not validated; if two thirds of it are real they come up at about 25 m/s, just after the thrust ends |
+| 3 | Film a race from above, 12 to 18 m from the start, and one from the floor beside the track, 8 to 12 m from the start | Phone | Whether the car weaves: the model says up to 43 mm sideways, worth 3 to 25 ms. **Whether the front wheels stay down**: the wind tunnel finds 9.9 cm² of lift at the front, not validated; if about 70 % of it is real they come up at 23 to 24 m/s, after the thrust ends |
 | 4 | Weigh every cartridge before and after, and note its temperature | 0.01 g balance, thermometer | Most of the scatter between runs: 47 ms between two that differ by four standard uncertainties of the fill (0.48 g), 10 ms per °C |
 | 5 | One thrust curve of a race cartridge | Load cell at 500 Hz or more | The cartridge model: on another car, 114 ms of doubt fell to about 32 |
 
-Tests 1 to 3 fit in one session. Before any of them: put the car, one front and one rear wheel on scales. Two grams are worth 18 ms.
+Tests 1 to 3 fit in one session. Before any of them: put the front and the rear axle on scales, one after the other, with a full cartridge in the car. That gives the balance, which is still assumed.
 
 ## In the code
 

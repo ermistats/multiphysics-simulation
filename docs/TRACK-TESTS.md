@@ -35,7 +35,7 @@ Hold the phone above the track, 12 to 18 m from the start, and film one race. Ha
 
 ## 4. The front wheels, 1 minute
 
-Put the phone on the floor beside the track, 8 to 12 m from the start, level with the wheels, and film one race. Do the front wheels stay on the track? The wind tunnel gives the car lift at the front. If two thirds of it are real, the front wheels come up at about 25 m/s, just after the thrust ends, and stay up. Lift has not been checked against any measurement, so only the film can tell. Yes or no is enough.
+Put the phone on the floor beside the track, 8 to 12 m from the start, level with the wheels, and film one race. Do the front wheels stay on the track? The wind tunnel gives the car lift at the front. If about 70 % of it is real, the front wheels come up at 23 to 24 m/s, after the thrust ends. Lift has not been checked against any measurement, so only the film can tell. Yes or no is enough.
 
 ## Then
 
